@@ -1,0 +1,19 @@
+[package]
+name = "zinx-oracle"
+version = "0.1.0"
+edition = "2021"
+description = "Differential reference oracle wrapping Monad networking crates for zinx-raptorcast"
+
+[dependencies]
+alloy-rlp = "0.3"
+bytes = "1.10"
+monad-crypto = { path = "/mnt/disk0/repos/monad-bft/monad-crypto" }
+monad-leanudp = { path = "/mnt/disk0/repos/monad-bft/monad-leanudp" }
+monad-merkle = { path = "/mnt/disk0/repos/monad-bft/monad-merkle" }
+monad-raptor = { path = "/mnt/disk0/repos/monad-bft/monad-raptor" }
+monad-secp = { path = "/mnt/disk0/repos/monad-bft/monad-secp" }
+monad-types = { path = "/mnt/disk0/repos/monad-bft/monad-types" }
+monad-wireauth = { path = "/mnt/disk0/repos/monad-bft/monad-wireauth" }
+rand = "=0.8.6"
+rand_chacha = "=0.3.1"
+zerocopy = "0.8"

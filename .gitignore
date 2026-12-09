@@ -1,0 +1,21 @@
+# Zig toolchain (fetched via ./zig/download.sh)
+/zig/cache/
+/zig/doc/
+/zig/lib/
+/zig/zig
+/zig/LICENSE
+/zig/README.md
+
+# Zig build outputs
+/.zig-cache/
+/.zig-cache-*/
+/zig-out/
+
+# Rust oracle build outputs
+/tools/oracle/target/
+
+# Autonomous run decision trail
+/decisions.tsv
+
+# Private security audit notes (omitted pending responsible disclosure)
+/docs/MONAD_SECURITY_AUDIT.md

@@ -1,0 +1,2169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RaptorCast — Interactive Protocol Visualizer</title>
+<style>
+  :root {
+    --bg: #070910;
+    --bg-panel: #0d111c;
+    --bg-card: #121726;
+    --bg-card-hi: #181f33;
+    --border: rgba(148, 163, 184, 0.14);
+    --border-hi: rgba(131, 110, 249, 0.45);
+    --text: #e2e8f0;
+    --text-dim: #94a3b8;
+    --text-mute: #64748b;
+    --monad: #836ef9;
+    --monad-glow: rgba(131, 110, 249, 0.35);
+    --l1: #22d3ee;
+    --l2: #a78bfa;
+    --sec: #f59e0b;
+    --ok: #34d399;
+    --err: #f43f5e;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+    --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    display: grid;
+    grid-template-rows: 54px 1fr;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* ── Top Bar ─────────────────────────────────────────────────────── */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    background: rgba(13, 17, 28, 0.92);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(10px);
+    gap: 12px;
+    z-index: 20;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, var(--monad), var(--l1));
+    display: grid;
+    place-items: center;
+    box-shadow: 0 0 18px var(--monad-glow);
+    font-weight: 800;
+    font-size: 14px;
+    color: #070910;
+    font-family: var(--mono);
+  }
+
+  .brand-title {
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: -0.01em;
+  }
+
+  .brand-sub {
+    font-size: 11px;
+    color: var(--text-mute);
+    font-family: var(--mono);
+  }
+
+  .scenarios {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .pill-btn {
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-dim);
+    padding: 6px 11px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+  }
+
+  .pill-btn:hover {
+    border-color: var(--border-hi);
+    color: var(--text);
+    background: var(--bg-card-hi);
+  }
+
+  .pill-btn.active {
+    background: rgba(131, 110, 249, 0.18);
+    border-color: var(--monad);
+    color: #fff;
+    box-shadow: 0 0 14px rgba(131, 110, 249, 0.22);
+  }
+
+  .top-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .engine-badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 5px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-dim);
+  }
+
+  .engine-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--l1);
+    box-shadow: 0 0 8px var(--l1);
+  }
+
+  .engine-badge.zig .engine-dot {
+    background: var(--ok);
+    box-shadow: 0 0 8px var(--ok);
+  }
+
+  .engine-badge.zig {
+    border-color: rgba(52, 211, 153, 0.4);
+    color: var(--ok);
+  }
+
+  /* ── Main Split Workspace ────────────────────────────────────────── */
+  .main {
+    display: grid;
+    grid-template-columns: 1fr 420px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  @media (max-width: 1080px) {
+    .main {
+      grid-template-columns: 1fr;
+      grid-template-rows: 58vh 1fr;
+    }
+  }
+
+  /* ── Stage (Left Canvas Area) ────────────────────────────────────── */
+  .stage-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background:
+      radial-gradient(circle at 50% 30%, rgba(131, 110, 249, 0.08), transparent 60%),
+      radial-gradient(circle at 18% 80%, rgba(34, 211, 238, 0.05), transparent 50%),
+      var(--bg);
+    overflow: hidden;
+  }
+
+  #netCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: crosshair;
+  }
+
+  /* Floating KPI Strip */
+  .hud-top {
+    position: absolute;
+    top: 12px;
+    left: 14px;
+    right: 14px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    pointer-events: none;
+    gap: 10px;
+  }
+
+  .kpi-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    pointer-events: auto;
+  }
+
+  .kpi {
+    background: rgba(13, 17, 28, 0.84);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(8px);
+    border-radius: 9px;
+    padding: 7px 11px;
+    min-width: 96px;
+  }
+
+  .kpi-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-mute);
+    font-family: var(--mono);
+  }
+
+  .kpi-val {
+    font-size: 16px;
+    font-weight: 700;
+    font-family: var(--mono);
+    margin-top: 2px;
+    color: var(--text);
+  }
+
+  .kpi-val.cyan { color: var(--l1); }
+  .kpi-val.violet { color: var(--l2); }
+  .kpi-val.emerald { color: var(--ok); }
+  .kpi-val.amber { color: var(--sec); }
+  .kpi-val.crimson { color: var(--err); }
+
+  .legend {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    background: rgba(13, 17, 28, 0.84);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(8px);
+    border-radius: 9px;
+    padding: 8px 11px;
+    font-size: 11px;
+    color: var(--text-dim);
+    pointer-events: auto;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .swatch {
+    width: 10px;
+    height: 3px;
+    border-radius: 2px;
+  }
+
+  /* Stage Banner (Narrative step callout) */
+  .phase-banner {
+    position: absolute;
+    bottom: 70px;
+    left: 14px;
+    max-width: 470px;
+    background: rgba(13, 17, 28, 0.88);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--monad);
+    backdrop-filter: blur(8px);
+    border-radius: 8px;
+    padding: 9px 12px;
+    pointer-events: none;
+  }
+
+  .phase-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--l1);
+    margin-bottom: 3px;
+  }
+
+  .phase-desc {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+
+  /* Floating Bottom Controls */
+  .controls-bar {
+    position: absolute;
+    bottom: 12px;
+    left: 14px;
+    right: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: rgba(13, 17, 28, 0.9);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(10px);
+    border-radius: 10px;
+    padding: 8px 12px;
+    flex-wrap: wrap;
+  }
+
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text);
+    padding: 6px 11px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .btn:hover {
+    background: var(--bg-card-hi);
+    border-color: var(--border-hi);
+  }
+
+  .btn.primary {
+    background: var(--monad);
+    border-color: var(--monad);
+    color: #fff;
+    box-shadow: 0 0 16px var(--monad-glow);
+  }
+
+  .btn.primary:hover {
+    filter: brightness(1.1);
+  }
+
+  .btn.danger {
+    border-color: rgba(244, 63, 94, 0.45);
+    color: #fda4af;
+  }
+
+  .btn.danger.active {
+    background: rgba(244, 63, 94, 0.22);
+    border-color: var(--err);
+    color: #fff;
+  }
+
+  .slider-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-dim);
+    font-family: var(--mono);
+  }
+
+  input[type="range"] {
+    accent-color: var(--monad);
+    width: 74px;
+    cursor: pointer;
+  }
+
+  /* ── Right Inspector Panel ───────────────────────────────────────── */
+  .inspector {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-panel);
+    border-left: 1px solid var(--border);
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid var(--border);
+    background: rgba(7, 9, 16, 0.45);
+  }
+
+  .tab {
+    padding: 11px 6px;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-mute);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s ease;
+    user-select: none;
+  }
+
+  .tab:hover { color: var(--text); }
+
+  .tab.active {
+    color: #fff;
+    border-bottom-color: var(--monad);
+    background: rgba(131, 110, 249, 0.08);
+  }
+
+  .tab-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .tab-body.active { display: flex; }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+  }
+
+  .card-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .card-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-dim);
+    font-family: var(--mono);
+  }
+
+  .card-note {
+    font-size: 12px;
+    color: var(--text-dim);
+    line-height: 1.5;
+  }
+
+  /* Node Selector Strip */
+  .node-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .node-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 13px;
+  }
+
+  .status-pill {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+
+  .status-pill.decoded { background: rgba(52, 211, 153, 0.18); color: var(--ok); }
+  .status-pill.receiving { background: rgba(34, 211, 238, 0.15); color: var(--l1); }
+  .status-pill.leader { background: rgba(131, 110, 249, 0.22); color: #c4b5fd; }
+  .status-pill.offline { background: rgba(244, 63, 94, 0.2); color: var(--err); }
+  .status-pill.tamper { background: rgba(245, 158, 11, 0.22); color: var(--sec); }
+
+  /* Symbol Matrix */
+  .matrix-grid {
+    display: grid;
+    grid-template-columns: repeat(16, 1fr);
+    gap: 3px;
+    margin-top: 8px;
+  }
+
+  .sym-cell {
+    aspect-ratio: 1;
+    border-radius: 3px;
+    background: rgba(148, 163, 184, 0.1);
+    border: 1px solid rgba(148, 163, 184, 0.1);
+    cursor: pointer;
+    transition: transform 0.1s ease, background 0.15s ease;
+    position: relative;
+  }
+
+  .sym-cell:hover {
+    transform: scale(1.25);
+    z-index: 5;
+    border-color: #fff;
+  }
+
+  .sym-cell.owned {
+    box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.7);
+  }
+
+  .sym-cell.rx-l1 {
+    background: var(--l1);
+    border-color: var(--l1);
+    box-shadow: 0 0 7px rgba(34, 211, 238, 0.5);
+  }
+
+  .sym-cell.rx-l2 {
+    background: var(--l2);
+    border-color: var(--l2);
+    box-shadow: 0 0 6px rgba(167, 139, 250, 0.4);
+  }
+
+  .sym-cell.rx-sec {
+    background: var(--sec);
+    border-color: var(--sec);
+  }
+
+  .sym-cell.dropped {
+    background: rgba(244, 63, 94, 0.35);
+    border-color: rgba(244, 63, 94, 0.7);
+  }
+
+  .progress-bar-wrap {
+    height: 8px;
+    background: rgba(148, 163, 184, 0.12);
+    border-radius: 999px;
+    overflow: hidden;
+    position: relative;
+    margin: 8px 0 6px;
+  }
+
+  .progress-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--l1), var(--monad));
+    transition: width 0.12s linear;
+  }
+
+  .progress-bar-fill.done {
+    background: linear-gradient(90deg, var(--ok), #10b981);
+  }
+
+  .threshold-marker {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    width: 2px;
+    background: #fff;
+    box-shadow: 0 0 6px #fff;
+  }
+
+  /* Wire Packet Anatomy */
+  .wire-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+  }
+
+  .wire-field {
+    border-radius: 6px;
+    padding: 6px 7px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.03);
+    font-family: var(--mono);
+    cursor: pointer;
+    transition: all 0.14s ease;
+    flex-grow: 1;
+  }
+
+  .wire-field:hover, .wire-field.selected {
+    border-color: var(--monad);
+    background: rgba(131, 110, 249, 0.15);
+  }
+
+  .wire-field .wf-name {
+    font-size: 10px;
+    color: var(--text);
+    font-weight: 700;
+  }
+
+  .wire-field .wf-size {
+    font-size: 10px;
+    color: var(--text-mute);
+  }
+
+  .wire-field.sig { border-left: 3px solid var(--monad); }
+  .wire-field.hdr { border-left: 3px solid var(--l1); }
+  .wire-field.proof { border-left: 3px solid var(--sec); }
+  .wire-field.sym { border-left: 3px solid var(--ok); }
+
+  /* Merkle Tree SVG */
+  .merkle-box {
+    width: 100%;
+    background: rgba(7, 9, 16, 0.65);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+  }
+
+  #merkleSvg {
+    width: 100%;
+    height: 175px;
+    display: block;
+  }
+
+  /* Bandwidth Comparison Bars */
+  .bar-row {
+    margin-top: 8px;
+  }
+
+  .bar-meta {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 11px;
+    margin-bottom: 4px;
+  }
+
+  .bar-track {
+    height: 12px;
+    background: rgba(148, 163, 184, 0.1);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .bar-val {
+    height: 100%;
+    border-radius: 6px;
+    transition: width 0.25s ease;
+  }
+
+  /* Stake Stack Bar */
+  .stake-stack {
+    display: flex;
+    height: 20px;
+    border-radius: 6px;
+    overflow: hidden;
+    gap: 2px;
+    margin: 8px 0;
+  }
+
+  .stake-seg {
+    height: 100%;
+    cursor: pointer;
+    transition: filter 0.12s ease;
+  }
+
+  .stake-seg:hover { filter: brightness(1.25); }
+
+  .stake-table {
+    display: grid;
+    grid-template-columns: 1fr auto auto auto;
+    gap: 5px 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    margin-top: 8px;
+  }
+
+  .stake-table .th {
+    color: var(--text-mute);
+    font-size: 10px;
+    text-transform: uppercase;
+  }
+
+  /* Event Log */
+  .log-feed {
+    font-family: var(--mono);
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 260px;
+    overflow-y: auto;
+  }
+
+  .log-line {
+    display: grid;
+    grid-template-columns: 48px 58px 1fr;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.025);
+  }
+
+  .log-t { color: var(--text-mute); }
+  .log-tag { font-weight: 700; }
+  .log-tag.L1 { color: var(--l1); }
+  .log-tag.L2 { color: var(--l2); }
+  .log-tag.DEC { color: var(--ok); }
+  .log-tag.DROP { color: var(--err); }
+  .log-tag.SEC { color: var(--sec); }
+  .log-tag.ZIG { color: var(--ok); }
+
+  .zig-output {
+    font-family: var(--mono);
+    font-size: 11px;
+    background: rgba(7, 9, 16, 0.8);
+    border: 1px solid rgba(52, 211, 153, 0.25);
+    border-radius: 8px;
+    padding: 10px;
+    line-height: 1.55;
+    color: #cbd5e1;
+    word-break: break-all;
+  }
+
+  .zig-output .k { color: var(--text-mute); }
+  .zig-output .v { color: var(--ok); }
+  .zig-output .h { color: var(--l1); }
+
+  .mini-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .mini-stat {
+    background: rgba(7, 9, 16, 0.55);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 9px;
+    font-family: var(--mono);
+  }
+
+  .mini-stat .ml { font-size: 10px; color: var(--text-mute); }
+  .mini-stat .mv { font-size: 13px; font-weight: 700; margin-top: 2px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TOP COMMAND BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">R</div>
+      <div>
+        <div class="brand-title">RaptorCast Visualizer</div>
+        <div class="brand-sub">RFC 5053 R10 · 2-Level Stake Tree · V1 Merkle</div>
+      </div>
+    </div>
+
+    <div class="scenarios" id="scenarioBar">
+      <button class="pill-btn active" data-scenario="happy">1. Happy Path (400ms)</button>
+      <button class="pill-btn" data-scenario="loss30">2. 30% Packet Loss</button>
+      <button class="pill-btn" data-scenario="byzantine">3. Byzantine &amp; Tamper</button>
+      <button class="pill-btn" data-scenario="secondary">4. Secondary Full Nodes</button>
+      <button class="pill-btn" data-scenario="extreme">5. 48% Heavy Loss</button>
+    </div>
+
+    <div class="top-right">
+      <button class="pill-btn" id="layoutToggleBtn">Layout: Global Ring</button>
+      <div class="engine-badge" id="engineBadge" title="Run `./zig/zig build viz` to connect live Zig R10 + Merkle backend">
+        <span class="engine-dot"></span>
+        <span id="engineBadgeText">Standalone Sim</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN SPLIT -->
+  <div class="main">
+    <!-- LEFT: LIVE NETWORK CANVAS -->
+    <section class="stage-wrap">
+      <canvas id="netCanvas"></canvas>
+
+      <div class="hud-top">
+        <div class="kpi-row">
+          <div class="kpi">
+            <div class="kpi-label">Slot Clock</div>
+            <div class="kpi-val cyan" id="kpiClock">0 ms</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Decoded</div>
+            <div class="kpi-val emerald" id="kpiDecoded">0 / 11</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Leader Upload</div>
+            <div class="kpi-val violet" id="kpiUpload">2.5×</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Drops / Bad</div>
+            <div class="kpi-val crimson" id="kpiDrops">0</div>
+          </div>
+          <div class="kpi" id="kpiSecBox" style="display:none;">
+            <div class="kpi-label">Full Nodes</div>
+            <div class="kpi-val amber" id="kpiSecDecoded">0 / 6</div>
+          </div>
+        </div>
+
+        <div class="legend">
+          <div class="legend-item"><span class="swatch" style="background:var(--l1)"></span>Level 1: Leader → Stake Slice</div>
+          <div class="legend-item"><span class="swatch" style="background:var(--l2)"></span>Level 2: Validator Rebroadcast</div>
+          <div class="legend-item"><span class="swatch" style="background:var(--sec)"></span>Secondary V1 → Full Nodes</div>
+          <div class="legend-item"><span class="swatch" style="background:var(--err)"></span>Dropped / Merkle Fail</div>
+        </div>
+      </div>
+
+      <div class="phase-banner">
+        <div class="phase-tag" id="phaseTag">STEP 1 · R10 ERASURE ENCODING</div>
+        <div class="phase-desc" id="phaseDesc">
+          Proposer splits the block into K source symbols, generates 2.5× fountain-coded chunks, commits them to one BLAKE3 Merkle tree, and signs only the root.
+        </div>
+      </div>
+
+      <div class="controls-bar">
+        <div class="ctrl-group">
+          <button class="btn primary" id="playPauseBtn">Pause</button>
+          <button class="btn" id="replayBtn">Replay Block</button>
+          <button class="btn" id="stepBtn">Step +15ms</button>
+        </div>
+
+        <div class="ctrl-group">
+          <label class="slider-wrap">
+            Speed
+            <input type="range" id="speedSlider" min="0.2" max="2.0" step="0.1" value="0.7" />
+            <span id="speedVal">0.7×</span>
+          </label>
+          <label class="slider-wrap">
+            Loss
+            <input type="range" id="lossSlider" min="0" max="55" step="5" value="0" />
+            <span id="lossVal">0%</span>
+          </label>
+          <label class="slider-wrap">
+            Redund.
+            <input type="range" id="redSlider" min="1.4" max="3.0" step="0.1" value="2.5" />
+            <span id="redVal">2.5×</span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: PROTOCOL INSPECTOR -->
+    <aside class="inspector">
+      <div class="tabs" id="tabBar">
+        <div class="tab active" data-tab="erasure">R10 Matrix</div>
+        <div class="tab" data-tab="packet">V1 &amp; Merkle</div>
+        <div class="tab" data-tab="stake">Stake &amp; BW</div>
+        <div class="tab" data-tab="trace">Zig Engine</div>
+      </div>
+
+      <!-- TAB 1: ERASURE CODING MATRIX -->
+      <div class="tab-body active" id="tab-erasure">
+        <div class="card">
+          <div class="node-card-header">
+            <div class="node-badge" id="selNodeName">V1 · Stake 16%</div>
+            <span class="status-pill receiving" id="selNodeStatus">RECEIVING</span>
+          </div>
+          <div class="card-note" id="selNodeSub" style="margin-top:4px;">
+            Click any node on the canvas to inspect its symbol bitmap or toggle faults.
+          </div>
+
+          <div class="progress-bar-wrap">
+            <div class="progress-bar-fill" id="selProgFill" style="width:0%"></div>
+            <div class="threshold-marker" id="selThreshMark" style="left:40%" title="Decode threshold K"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;color:var(--text-dim);">
+            <span id="selSymCount">0 / 32 needed (K)</span>
+            <span id="selDecodeTime">pending</span>
+          </div>
+
+          <div style="display:flex;gap:6px;margin-top:10px;" id="faultBtnRow">
+            <button class="btn danger" id="toggleOfflineBtn" style="flex:1;justify-content:center;">Kill / Drop Node</button>
+            <button class="btn danger" id="toggleTamperBtn" style="flex:1;justify-content:center;">Tamper Chunks</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Raptor10 Encoded Symbols (N = <span id="matN">80</span>)</span>
+            <span style="font-family:var(--mono);font-size:10px;color:var(--l1);">K = <span id="matK">32</span> needed</span>
+          </div>
+          <div class="card-note">
+            Each square is one 1,440B UDP chunk (ESI 0..N-1). Outlined squares are this node's Level-1 slice; violet squares arrived via Level-2 rebroadcast. <b>Any K unique chunks</b> reconstruct the entire block.
+          </div>
+          <div class="matrix-grid" id="symbolMatrix"></div>
+          <div style="display:flex;gap:12px;margin-top:8px;font-size:10px;font-family:var(--mono);color:var(--text-mute);flex-wrap:wrap;">
+            <span>■ <b style="color:var(--l1)">Cyan</b> = L1 rx</span>
+            <span>■ <b style="color:var(--l2)">Violet</b> = L2 rx</span>
+            <span>■ <b style="color:var(--sec)">Amber</b> = Sec rx</span>
+            <span>□ <b style="color:var(--l1)">Outline</b> = Assigned slice</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Why Fountain Coding Beats Raw Shards</span>
+          </div>
+          <div class="card-note">
+            With plain slicing, losing 1 shard forces a retransmission round-trip. Raptor10 turns K source symbols into N = 2.5×K linearly independent equations over GF(2). Even if 30–50% of UDP packets drop or a third of validators stay silent, every honest node solves the block in <b>zero retransmissions</b>.
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: V1 WIRE PACKET & MERKLE TREE -->
+      <div class="tab-body" id="tab-packet">
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">RaptorCast V1 Wire Packet (1,440 B)</span>
+            <span style="font-family:var(--mono);font-size:10px;color:var(--ok);">1 sig covers ALL chunks</span>
+          </div>
+          <div class="wire-strip" id="wireStrip">
+            <div class="wire-field sig selected" data-field="sig">
+              <div class="wf-name">secp256k1 sig</div>
+              <div class="wf-size">65 B</div>
+            </div>
+            <div class="wire-field hdr" data-field="ver">
+              <div class="wf-name">ver + mode + scheme</div>
+              <div class="wf-size">4 B</div>
+            </div>
+            <div class="wire-field hdr" data-field="meta">
+              <div class="wf-name">epoch · round · ts</div>
+              <div class="wf-size">24 B</div>
+            </div>
+            <div class="wire-field sig" data-field="root">
+              <div class="wf-name">global_merkle_root</div>
+              <div class="wf-size">20 B</div>
+            </div>
+            <div class="wire-field hdr" data-field="len">
+              <div class="wf-name">msg_len</div>
+              <div class="wf-size">4 B</div>
+            </div>
+            <div class="wire-field proof" data-field="proof">
+              <div class="wf-name">Merkle siblings</div>
+              <div class="wf-size">20B × (d-1)</div>
+            </div>
+            <div class="wire-field hdr" data-field="chdr">
+              <div class="wf-name">chunk_id</div>
+              <div class="wf-size">4 B</div>
+            </div>
+            <div class="wire-field sym" data-field="payload">
+              <div class="wf-name">R10 Symbol Payload</div>
+              <div class="wf-size">1,039–1,279 B</div>
+            </div>
+          </div>
+          <div class="card-note" id="wireFieldDesc" style="margin-top:9px;">
+            <b>65B secp256k1 signature:</b> Signs the 117-byte V1 header (including the 20B global BLAKE3 Merkle root). After verifying the first chunk, all remaining chunks of the same block hit <code>signature_cache</code> in O(1) — zero repeated ECDSA recovery!
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Interactive BLAKE3 Merkle Proof</span>
+            <span style="font-family:var(--mono);font-size:10px;color:var(--sec);" id="merkleLeafLabel">Leaf #2</span>
+          </div>
+          <div class="card-note" style="margin-bottom:8px;">
+            Click any leaf (L0–L7) below to trace the exact sibling hashes carried inside that UDP packet up to the signed root. Any tampered byte changes the computed root and fails instantly.
+          </div>
+          <div class="merkle-box">
+            <svg id="merkleSvg" viewBox="0 0 360 170"></svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: STAKE ASSIGNER & BANDWIDTH -->
+      <div class="tab-body" id="tab-stake">
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Leader Upload Bandwidth Comparison</span>
+            <span style="font-family:var(--mono);font-size:10px;color:var(--ok);" id="bwSavingsTag">4.4× less</span>
+          </div>
+          <div class="card-note">
+            For a <b>200 KB</b> block across <b>200 validators</b>, naive broadcast forces the leader to upload <b>39.8 MB</b> (saturating a 300 Mbps link for >1 second!). RaptorCast uploads only <b>2.5× = 500 KB</b> once; validators split Level-2 rebroadcast by stake.
+          </div>
+
+          <div class="bar-row">
+            <div class="bar-meta">
+              <span style="color:var(--l1)">RaptorCast Leader (2.5× Block)</span>
+              <span id="bwRaptorVal">500 KB (13 ms @ 300 Mbps)</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-val" id="bwRaptorBar" style="width:12%;background:linear-gradient(90deg,var(--l1),var(--monad));"></div>
+            </div>
+          </div>
+
+          <div class="bar-row">
+            <div class="bar-meta">
+              <span style="color:var(--err)">Naive Unicast (11 Peers / 200 Mainnet)</span>
+              <span id="bwNaiveVal">2.2 MB / 39.8 MB</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-val" style="width:100%;background:linear-gradient(90deg,#fb7185,var(--err));"></div>
+            </div>
+          </div>
+
+          <div class="mini-grid">
+            <div class="mini-stat">
+              <div class="ml">Network Hops</div>
+              <div class="mv" style="color:var(--l1)">2 Hops (Const)</div>
+            </div>
+            <div class="mini-stat">
+              <div class="ml">Monad Slot Budget</div>
+              <div class="mv" style="color:var(--ok)">400 ms</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Stake-Proportional Chunk Assignment</span>
+            <span style="font-family:var(--mono);font-size:10px;color:var(--text-mute);">assigner.zig</span>
+          </div>
+          <div class="card-note">
+            Disjoint chunks are assigned proportionally to each validator's stake weight so rebroadcast work matches economic weight (anti-Sybil).
+          </div>
+          <div class="stake-stack" id="stakeStack"></div>
+          <div class="stake-table" id="stakeTable"></div>
+        </div>
+      </div>
+
+      <!-- TAB 4: LIVE ZIG ENGINE & PROTOCOL FEED -->
+      <div class="tab-body" id="tab-trace">
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Real Zig 0.16 RaptorCast Engine</span>
+            <button class="btn primary" id="runZigBtn" style="padding:4px 9px;font-size:11px;">Run Real R10</button>
+          </div>
+          <div class="card-note" style="margin-bottom:8px;">
+            Start with <code>./zig/zig build viz</code> to execute our actual TigerStyle Zig <code>raptor.Encoder</code>, <code>merkle.MerkleTree</code>, <code>assigner.StakePartition</code>, and <code>raptor.ManagedDecoder</code> live on real bytes.
+          </div>
+          <div class="zig-output" id="zigOutput">
+            <span class="k">status:</span> waiting for Zig backend check...
+          </div>
+        </div>
+
+        <div class="card" style="flex:1;display:flex;flex-direction:column;min-height:0;">
+          <div class="card-hdr">
+            <span class="card-title">Protocol Event Stream</span>
+            <span style="font-family:var(--mono);font-size:10px;color:var(--text-mute);" id="logCount">0 events</span>
+          </div>
+          <div class="log-feed" id="logFeed"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ── Deterministic PRNG (Mulberry32) ─────────────────────────────────
+  function makeRng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ── Protocol Model ──────────────────────────────────────────────────
+  const VALIDATOR_SPECS = [
+    { id: 0, name: "L0", label: "Proposer", stake: 14, color: "#836ef9", isLeader: true },
+    { id: 1, name: "V1", label: "Val-1", stake: 16, color: "#22d3ee" },
+    { id: 2, name: "V2", label: "Val-2", stake: 13, color: "#38bdf8" },
+    { id: 3, name: "V3", label: "Val-3", stake: 11, color: "#818cf8" },
+    { id: 4, name: "V4", label: "Val-4", stake: 10, color: "#a78bfa" },
+    { id: 5, name: "V5", label: "Val-5", stake: 9,  color: "#c084fc" },
+    { id: 6, name: "V6", label: "Val-6", stake: 7,  color: "#e879f9" },
+    { id: 7, name: "V7", label: "Val-7", stake: 6,  color: "#f472b6" },
+    { id: 8, name: "V8", label: "Val-8", stake: 5,  color: "#fb7185" },
+    { id: 9, name: "V9", label: "Val-9", stake: 4,  color: "#fb923c" },
+    { id: 10, name: "V10", label: "Val-10", stake: 3, color: "#facc15" },
+    { id: 11, name: "V11", label: "Val-11", stake: 2, color: "#4ade80" },
+  ];
+
+  const FULLNODE_SPECS = [
+    { id: 101, name: "FN1", label: "RPC-East" },
+    { id: 102, name: "FN2", label: "RPC-West" },
+    { id: 103, name: "FN3", label: "Indexer-1" },
+    { id: 104, name: "FN4", label: "Archiver" },
+    { id: 105, name: "FN5", label: "RPC-EU" },
+    { id: 106, name: "FN6", label: "RPC-APAC" },
+  ];
+
+  const state = {
+    scenario: "happy",
+    layout: "ring", // "ring" | "tree"
+    running: true,
+    speed: 0.7,
+    lossPct: 0,
+    redundancy: 2.5,
+    kSymbols: 32,
+    nSymbols: 80,
+    secondaryEnabled: false,
+    simTimeMs: 0,
+    seed: 1337,
+    selectedId: 1,
+    selectedLeaf: 2,
+    nodes: [],
+    fullNodes: [],
+    chunkOwner: [],
+    packets: [],
+    bursts: [],
+    logs: [],
+    stats: { drops: 0, tamperRejects: 0, l1Sent: 0, l2Sent: 0, secSent: 0 },
+    zigConnected: false,
+    zigTrace: null,
+  };
+
+  // ── Stake Partition (matches zinx-raptorcast assigner.zig) ──────────
+  function computeStakeAssignment(nodes, nSymbols) {
+    const followers = nodes.filter(n => !n.isLeader);
+    const totalStake = followers.reduce((s, n) => s + n.stake, 0);
+    const chunkOwner = new Array(nSymbols).fill(1);
+    let cursor = 0;
+
+    followers.forEach((node, idx) => {
+      const share = idx === followers.length - 1
+        ? nSymbols - cursor
+        : Math.max(1, Math.round((node.stake / totalStake) * nSymbols));
+      const count = Math.min(share, nSymbols - cursor);
+      node.assignedStart = cursor;
+      node.assignedCount = count;
+      for (let c = 0; c < count; c++) {
+        chunkOwner[cursor + c] = node.id;
+      }
+      cursor += count;
+    });
+    return chunkOwner;
+  }
+
+  // ── Layout Positions ────────────────────────────────────────────────
+  function computeTargetPositions(w, h) {
+    if (!state.nodes.length) return;
+    const cx = w * 0.5;
+    const cy = h * 0.52;
+    const followers = state.nodes.filter(n => !n.isLeader);
+    const leader = state.nodes[0];
+
+    if (state.layout === "ring") {
+      const rVal = Math.min(w, h) * (state.secondaryEnabled ? 0.25 : 0.32);
+      leader.tx = cx;
+      leader.ty = cy;
+      followers.forEach((n, i) => {
+        const ang = -Math.PI / 2 + (i / followers.length) * Math.PI * 2;
+        n.tx = cx + Math.cos(ang) * rVal;
+        n.ty = cy + Math.sin(ang) * rVal;
+      });
+      const rSec = Math.min(w, h) * 0.42;
+      state.fullNodes.forEach((fn, i) => {
+        const ang = -Math.PI / 2 + ((i + 0.5) / state.fullNodes.length) * Math.PI * 2;
+        fn.tx = cx + Math.cos(ang) * rSec;
+        fn.ty = cy + Math.sin(ang) * rSec;
+      });
+    } else {
+      // 2-Level Broadcast Tree View
+      leader.tx = cx;
+      leader.ty = h * (state.secondaryEnabled ? 0.19 : 0.22);
+      const span = Math.min(w * 0.84, 780);
+      const yTier1 = h * (state.secondaryEnabled ? 0.48 : 0.62);
+      followers.forEach((n, i) => {
+        const frac = followers.length === 1 ? 0.5 : i / (followers.length - 1);
+        const arc = Math.sin(frac * Math.PI) * 32;
+        n.tx = cx - span / 2 + frac * span;
+        n.ty = yTier1 + arc;
+      });
+      const secSpan = Math.min(w * 0.72, 640);
+      const yTier2 = h * 0.77;
+      state.fullNodes.forEach((fn, i) => {
+        const frac = i / (state.fullNodes.length - 1);
+        fn.tx = cx - secSpan / 2 + frac * secSpan;
+        fn.ty = yTier2;
+      });
+    }
+  }
+
+  // ── Initialize / Reset Simulation Round ─────────────────────────────
+  function resetSimulation(preserveFaults = false) {
+    const prevOffline = new Set(preserveFaults ? state.nodes.filter(n => n.offline).map(n => n.id) : []);
+    const prevTamper = new Set(preserveFaults ? state.nodes.filter(n => n.tamper).map(n => n.id) : []);
+
+    state.simTimeMs = 0;
+    state.nSymbols = Math.round(state.kSymbols * state.redundancy);
+    state.packets = [];
+    state.bursts = [];
+    state.logs = [];
+    state.stats = { drops: 0, tamperRejects: 0, l1Sent: 0, l2Sent: 0, secSent: 0 };
+
+    state.nodes = VALIDATOR_SPECS.map((spec, idx) => ({
+      ...spec,
+      radius: spec.isLeader ? 24 : 13 + Math.sqrt(spec.stake) * 2.5,
+      x: state.nodes[idx]?.x || 0,
+      y: state.nodes[idx]?.y || 0,
+      tx: 0,
+      ty: 0,
+      assignedStart: 0,
+      assignedCount: 0,
+      received: new Map(), // esi -> "l1" | "l2" | "sec"
+      dropped: new Set(),
+      decodedAtMs: spec.isLeader ? 0 : null,
+      decodeFlash: 0,
+      offline: prevOffline.has(spec.id),
+      tamper: prevTamper.has(spec.id),
+      isSecondaryPub: spec.id === 1,
+      secPublished: false,
+    }));
+
+    state.fullNodes = FULLNODE_SPECS.map((spec, idx) => ({
+      ...spec,
+      isFullNode: true,
+      radius: 13,
+      color: "#f59e0b",
+      x: state.fullNodes[idx]?.x || 0,
+      y: state.fullNodes[idx]?.y || 0,
+      tx: 0,
+      ty: 0,
+      received: new Map(),
+      dropped: new Set(),
+      decodedAtMs: null,
+      decodeFlash: 0,
+    }));
+
+    // Scenario-specific faults if not preserving manual toggles
+    if (!preserveFaults) {
+      if (state.scenario === "byzantine") {
+        state.nodes[2].offline = true; // Silent high-stake validator (13% stake)
+        state.nodes[4].tamper = true;  // Byzantine validator corrupting L2 chunks (10% stake)
+      }
+    }
+
+    state.chunkOwner = computeStakeAssignment(state.nodes, state.nSymbols);
+
+    // Pre-schedule Level-1 packets paced by leader egress bandwidth (~0.45ms/packet)
+    const rng = makeRng(state.seed + Math.round(state.lossPct * 17) + Math.round(state.redundancy * 100));
+    const leader = state.nodes[0];
+    const followers = state.nodes.filter(n => !n.isLeader);
+
+    // Round-robin interleave L1 sends across validators so all tiers wake up fast
+    const queues = followers.map(f => {
+      const arr = [];
+      for (let c = 0; c < f.assignedCount; c++) arr.push(f.assignedStart + c);
+      return { node: f, esis: arr, idx: 0 };
+    });
+
+    let sendT = 4;
+    let remaining = state.nSymbols;
+    while (remaining > 0) {
+      for (const q of queues) {
+        if (q.idx < q.esis.length) {
+          const esi = q.esis[q.idx++];
+          remaining--;
+          const flightMs = 26 + rng() * 18;
+          const willDrop = q.node.offline || (rng() * 100 < state.lossPct);
+          state.packets.push({
+            kind: "l1",
+            esi,
+            fromId: leader.id,
+            toId: q.node.id,
+            startMs: sendT,
+            endMs: sendT + flightMs,
+            dropAt: willDrop ? (q.node.offline ? 0.88 : 0.35 + rng() * 0.45) : null,
+            tampered: false,
+            delivered: false,
+            loggedStart: false,
+          });
+          sendT += 0.38;
+        }
+      }
+    }
+
+    addLog(0, "L1", `Proposer encoded K=${state.kSymbols} → N=${state.nSymbols} R10 chunks (${state.redundancy.toFixed(1)}×), 1 BLAKE3 root signed`);
+    const rect = canvas.getBoundingClientRect();
+    computeTargetPositions(rect.width || 900, rect.height || 600);
+    if (state.nodes[0].x === 0) {
+      state.nodes.forEach(n => { n.x = n.tx; n.y = n.ty; });
+      state.fullNodes.forEach(fn => { fn.x = fn.tx; fn.y = fn.ty; });
+    }
+
+    buildSymbolMatrixDOM();
+    renderStakePanel();
+    updateInspector();
+  }
+
+  function spawnLevel2Rebroadcast(fromNode, esi, nowMs) {
+    if (fromNode.offline) return;
+    const rng = makeRng((state.seed ^ (fromNode.id * 997) ^ (esi * 131)) >>> 0);
+    const targets = state.nodes.filter(n => !n.isLeader && n.id !== fromNode.id);
+    targets.forEach((target, i) => {
+      const startMs = nowMs + 1.5 + i * 0.6;
+      const flightMs = 24 + rng() * 22;
+      const tampered = fromNode.tamper;
+      const willDrop = !tampered && (target.offline || (rng() * 100 < state.lossPct));
+      state.packets.push({
+        kind: "l2",
+        esi,
+        fromId: fromNode.id,
+        toId: target.id,
+        startMs,
+        endMs: startMs + flightMs,
+        dropAt: willDrop ? (target.offline ? 0.9 : 0.3 + rng() * 0.5) : null,
+        tampered,
+        delivered: false,
+        loggedStart: false,
+      });
+    });
+  }
+
+  function spawnSecondaryBroadcast(pubNode, nowMs) {
+    if (!state.secondaryEnabled || pubNode.secPublished) return;
+    pubNode.secPublished = true;
+    addLog(nowMs, "SEC", `${pubNode.name} (Publisher) decoded block → fanning Secondary V1 chunks to ${state.fullNodes.length} full nodes`);
+
+    const rng = makeRng((state.seed ^ 0x5EC0) >>> 0);
+    const secChunks = Math.round(state.kSymbols * 1.8);
+    let t = nowMs + 6;
+    for (let c = 0; c < secChunks; c++) {
+      const target = state.fullNodes[c % state.fullNodes.length];
+      const flightMs = 28 + rng() * 18;
+      const willDrop = rng() * 100 < state.lossPct;
+      state.packets.push({
+        kind: "sec",
+        esi: c,
+        fromId: pubNode.id,
+        toId: target.id,
+        startMs: t,
+        endMs: t + flightMs,
+        dropAt: willDrop ? (0.35 + rng() * 0.45) : null,
+        tampered: false,
+        delivered: false,
+        loggedStart: false,
+      });
+      t += 0.55;
+    }
+  }
+
+  function spawnSecondaryLevel2(fromFn, esi, nowMs) {
+    const rng = makeRng((state.seed ^ (fromFn.id * 733) ^ (esi * 41)) >>> 0);
+    state.fullNodes.forEach((target, i) => {
+      if (target.id === fromFn.id) return;
+      const startMs = nowMs + 2 + i * 0.7;
+      const flightMs = 22 + rng() * 16;
+      const willDrop = rng() * 100 < state.lossPct;
+      state.packets.push({
+        kind: "sec",
+        esi,
+        fromId: fromFn.id,
+        toId: target.id,
+        startMs,
+        endMs: startMs + flightMs,
+        dropAt: willDrop ? (0.35 + rng() * 0.45) : null,
+        tampered: false,
+        delivered: false,
+        loggedStart: false,
+      });
+    });
+  }
+
+  function findNodeById(id) {
+    return state.nodes.find(n => n.id === id) || state.fullNodes.find(n => n.id === id);
+  }
+
+  function addLog(tMs, tag, msg) {
+    state.logs.unshift({ t: Math.round(tMs), tag, msg });
+    if (state.logs.length > 60) state.logs.pop();
+  }
+
+  // ── Simulation Tick ─────────────────────────────────────────────────
+  function stepSim(dtMs) {
+    state.simTimeMs += dtMs;
+    const now = state.simTimeMs;
+
+    for (const pkt of state.packets) {
+      if (pkt.delivered) continue;
+      if (now < pkt.startMs) continue;
+
+      if (!pkt.loggedStart) {
+        pkt.loggedStart = true;
+        if (pkt.kind === "l1") state.stats.l1Sent++;
+        else if (pkt.kind === "l2") state.stats.l2Sent++;
+        else state.stats.secSent++;
+      }
+
+      const frac = (now - pkt.startMs) / Math.max(1, pkt.endMs - pkt.startMs);
+
+      if (pkt.dropAt !== null && frac >= pkt.dropAt) {
+        pkt.delivered = true;
+        state.stats.drops++;
+        const from = findNodeById(pkt.fromId);
+        const to = findNodeById(pkt.toId);
+        if (from && to) {
+          const bx = from.x + (to.x - from.x) * pkt.dropAt;
+          const by = from.y + (to.y - from.y) * pkt.dropAt;
+          state.bursts.push({ x: bx, y: by, life: 1.0, color: "#f43f5e", label: "" });
+          if (pkt.kind === "l1" && to.dropped) to.dropped.add(pkt.esi);
+        }
+        continue;
+      }
+
+      if (frac >= 1.0) {
+        pkt.delivered = true;
+        const to = findNodeById(pkt.toId);
+        if (!to) continue;
+
+        if (pkt.tampered) {
+          state.stats.tamperRejects++;
+          state.stats.drops++;
+          state.bursts.push({ x: to.x, y: to.y - to.radius - 6, life: 1.0, color: "#f43f5e", label: "MERKLE FAIL" });
+          if (state.stats.tamperRejects <= 6) {
+            addLog(now, "DROP", `${to.name} rejected tampered ESI #${pkt.esi} from V4 (BLAKE3 Merkle root mismatch)`);
+          }
+          continue;
+        }
+
+        if (!to.received.has(pkt.esi)) {
+          to.received.set(pkt.esi, pkt.kind);
+          if (pkt.kind === "l1") {
+            spawnLevel2Rebroadcast(to, pkt.esi, now);
+          } else if (pkt.kind === "sec" && pkt.fromId === 1) {
+            spawnSecondaryLevel2(to, pkt.esi, now);
+          }
+
+          if (to.decodedAtMs === null && to.received.size >= state.kSymbols) {
+            to.decodedAtMs = Math.round(now);
+            to.decodeFlash = 1.0;
+            addLog(now, "DEC", `${to.name} reconstructed full block via R10 Gaussian elim (${to.received.size}/${state.nSymbols} chunks)`);
+            if (to.isSecondaryPub && state.secondaryEnabled) {
+              spawnSecondaryBroadcast(to, now);
+            }
+          }
+        }
+      }
+    }
+
+    // Decay visual effects
+    for (const n of [...state.nodes, ...state.fullNodes]) {
+      n.x += (n.tx - n.x) * 0.14;
+      n.y += (n.ty - n.y) * 0.14;
+      if (n.decodeFlash > 0) n.decodeFlash = Math.max(0, n.decodeFlash - 0.025);
+    }
+    for (let i = state.bursts.length - 1; i >= 0; i--) {
+      state.bursts[i].life -= 0.022;
+      if (state.bursts[i].life <= 0) state.bursts.splice(i, 1);
+    }
+
+    // Auto-loop after everything finishes + pause beat
+    const followers = state.nodes.filter(n => !n.isLeader && !n.offline);
+    const allValDecoded = followers.every(n => n.decodedAtMs !== null);
+    const allSecDecoded = !state.secondaryEnabled || state.fullNodes.every(fn => fn.decodedAtMs !== null);
+    const anyActive = state.packets.some(p => !p.delivered && p.startMs <= now + 50);
+    if ((allValDecoded && allSecDecoded && now > 240) || (!anyActive && now > 260)) {
+      if (now > 360) {
+        state.seed += 1;
+        resetSimulation(true);
+      }
+    }
+  }
+
+  // ── Canvas Rendering ────────────────────────────────────────────────
+  const canvas = document.getElementById("netCanvas");
+  const ctx = canvas.getContext("2d");
+
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    computeTargetPositions(rect.width, rect.height);
+  }
+
+  function drawCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    const w = rect.width;
+    const h = rect.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle coordinate dot grid
+    ctx.fillStyle = "rgba(148, 163, 184, 0.09)";
+    const step = 32;
+    for (let x = step / 2; x < w; x += step) {
+      for (let y = step / 2; y < h; y += step) {
+        ctx.fillRect(x, y, 1.2, 1.2);
+      }
+    }
+
+    // Draw background topology guides
+    const leader = state.nodes[0];
+    const followers = state.nodes.filter(n => !n.isLeader);
+
+    // Subtle Level-2 mesh chords
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(167, 139, 250, 0.06)";
+    for (let i = 0; i < followers.length; i++) {
+      for (let j = i + 1; j < followers.length; j++) {
+        ctx.beginPath();
+        ctx.moveTo(followers[i].x, followers[i].y);
+        ctx.lineTo(followers[j].x, followers[j].y);
+        ctx.stroke();
+      }
+    }
+
+    // Level-1 spokes from leader
+    for (const f of followers) {
+      ctx.beginPath();
+      ctx.moveTo(leader.x, leader.y);
+      ctx.lineTo(f.x, f.y);
+      ctx.strokeStyle = f.offline
+        ? "rgba(244, 63, 94, 0.14)"
+        : "rgba(34, 211, 238, 0.16)";
+      ctx.lineWidth = Math.max(1, f.stake / 7);
+      ctx.stroke();
+    }
+
+    // Secondary spokes if enabled
+    if (state.secondaryEnabled) {
+      const pub = state.nodes[1];
+      ctx.strokeStyle = "rgba(245, 158, 11, 0.16)";
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 4]);
+      for (const fn of state.fullNodes) {
+        ctx.beginPath();
+        ctx.moveTo(pub.x, pub.y);
+        ctx.lineTo(fn.x, fn.y);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+
+    // Draw in-flight packets with luminous trails
+    const now = state.simTimeMs;
+    for (const pkt of state.packets) {
+      if (pkt.delivered || now < pkt.startMs) continue;
+      const frac = (now - pkt.startMs) / Math.max(1, pkt.endMs - pkt.startMs);
+      if (frac < 0 || frac > 1) continue;
+      const from = findNodeById(pkt.fromId);
+      const to = findNodeById(pkt.toId);
+      if (!from || !to) continue;
+
+      const x = from.x + (to.x - from.x) * frac;
+      const y = from.y + (to.y - from.y) * frac;
+      const tailFrac = Math.max(0, frac - 0.14);
+      const tx = from.x + (to.x - from.x) * tailFrac;
+      const ty = from.y + (to.y - from.y) * tailFrac;
+
+      const color = pkt.tampered
+        ? "#f43f5e"
+        : pkt.kind === "l1"
+        ? "#22d3ee"
+        : pkt.kind === "sec"
+        ? "#f59e0b"
+        : "#a78bfa";
+
+      const grad = ctx.createLinearGradient(tx, ty, x, y);
+      grad.addColorStop(0, "rgba(0,0,0,0)");
+      grad.addColorStop(1, color);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = pkt.kind === "l1" ? 2.4 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(x, y, pkt.kind === "l1" ? 2.6 : 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Draw drop/merkle bursts
+    for (const b of state.bursts) {
+      ctx.save();
+      ctx.globalAlpha = b.life;
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = 1.8;
+      const r = (1 - b.life) * 14 + 3;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      if (b.label) {
+        ctx.font = "700 9px " + getComputedStyle(document.body).getPropertyValue("--mono");
+        ctx.fillStyle = "#fda4af";
+        ctx.textAlign = "center";
+        ctx.fillText(b.label, b.x, b.y - r - 2);
+      }
+      ctx.restore();
+    }
+
+    // Draw nodes (validators + optional full nodes)
+    const drawList = state.secondaryEnabled ? [...state.nodes, ...state.fullNodes] : state.nodes;
+    for (const n of drawList) {
+      const isSelected = n.id === state.selectedId;
+      const fillRatio = n.isLeader ? 1 : Math.min(1, n.received.size / state.kSymbols);
+      const isDecoded = n.decodedAtMs !== null;
+
+      // Decode pulse ring
+      if (n.decodeFlash > 0) {
+        ctx.save();
+        ctx.globalAlpha = n.decodeFlash * 0.7;
+        ctx.strokeStyle = n.isFullNode ? "#f59e0b" : "#34d399";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius + (1 - n.decodeFlash) * 28, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Selection halo
+      if (isSelected) {
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.75)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius + 8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Node core circle
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+      ctx.fillStyle = n.offline
+        ? "#1f1218"
+        : n.isLeader
+        ? "#1e163d"
+        : isDecoded
+        ? (n.isFullNode ? "#2a1e0c" : "#0e2922")
+        : "#111827";
+      ctx.fill();
+
+      // Base ring
+      ctx.strokeStyle = n.offline
+        ? "#f43f5e"
+        : n.tamper
+        ? "#f59e0b"
+        : n.isLeader
+        ? "#836ef9"
+        : "rgba(148, 163, 184, 0.25)";
+      ctx.lineWidth = n.isLeader ? 2.5 : 2;
+      ctx.stroke();
+
+      // Live R10 progress arc
+      if (!n.isLeader && !n.offline && fillRatio > 0) {
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.radius + 3.2, -Math.PI / 2, -Math.PI / 2 + fillRatio * Math.PI * 2);
+        ctx.strokeStyle = isDecoded
+          ? (n.isFullNode ? "#f59e0b" : "#34d399")
+          : (n.isFullNode ? "#fbbf24" : "#22d3ee");
+        ctx.lineWidth = 3;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+
+      // Node label
+      ctx.fillStyle = n.offline ? "#fda4af" : "#f8fafc";
+      ctx.font = "700 11px ui-monospace, SFMono-Regular, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(n.name, n.x, n.y - (n.isLeader ? 4 : 0));
+
+      if (n.isLeader) {
+        ctx.fillStyle = "#c4b5fd";
+        ctx.font = "600 8px ui-monospace, SFMono-Regular, monospace";
+        ctx.fillText("LEADER", n.x, n.y + 8);
+      }
+
+      // Sub-caption below node
+      ctx.font = "600 10px ui-monospace, SFMono-Regular, monospace";
+      if (n.offline) {
+        ctx.fillStyle = "#f43f5e";
+        ctx.fillText("OFFLINE", n.x, n.y + n.radius + 14);
+      } else if (n.tamper) {
+        ctx.fillStyle = "#f59e0b";
+        ctx.fillText("BYZANTINE", n.x, n.y + n.radius + 14);
+      } else if (isDecoded && !n.isLeader) {
+        ctx.fillStyle = n.isFullNode ? "#fbbf24" : "#34d399";
+        ctx.fillText(`${n.decodedAtMs}ms ✓`, n.x, n.y + n.radius + 14);
+      } else if (!n.isLeader) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillText(
+          n.isFullNode ? `${n.received.size}/${state.kSymbols}` : `${n.stake}% · ${n.received.size}/${state.kSymbols}`,
+          n.x,
+          n.y + n.radius + 14
+        );
+      }
+    }
+  }
+
+  // ── HUD & Inspector Updates ─────────────────────────────────────────
+  function updatePhaseBanner() {
+    const tag = document.getElementById("phaseTag");
+    const desc = document.getElementById("phaseDesc");
+    const t = state.simTimeMs;
+    const decodedCount = state.nodes.filter(n => !n.isLeader && n.decodedAtMs !== null).length;
+    const activeCount = state.nodes.filter(n => !n.isLeader && !n.offline).length;
+
+    if (t < 26) {
+      tag.textContent = "HOP 1 · STAKE-WEIGHTED FANOUT (LEADER → VALIDATORS)";
+      desc.textContent = `Leader streams disjoint R10 slices (${state.nSymbols} chunks = ${state.redundancy.toFixed(1)}× block) proportionally to validator stake. One BLAKE3 Merkle root signature covers the whole block.`;
+    } else if (decodedCount < activeCount) {
+      tag.textContent = "HOP 2 · FULL-MESH REBROADCAST & MERKLE VERIFICATION";
+      desc.textContent = state.scenario === "byzantine"
+        ? "Each honest validator verifies Merkle proofs and immediately rebroadcasts its slice. Tampered chunks from V4 fail BLAKE3 verification; V2's silence is absorbed by R10 redundancy."
+        : "Each validator immediately rebroadcasts its disjoint Level-1 chunks to all peers. Aggregate network upload delivers K unique symbols in 2 hops with zero retransmissions.";
+    } else if (state.secondaryEnabled && state.fullNodes.some(fn => fn.decodedAtMs === null)) {
+      tag.textContent = "TIER 2 · SECONDARY V1 BROADCAST TO FULL NODES";
+      desc.textContent = "V1 (Secondary Publisher) reconstructed the block and now fans Secondary V1 erasure-coded chunks to subscribed RPC & archive full nodes.";
+    } else {
+      tag.textContent = "CONSENSUS READY · BLOCK RECONSTRUCTED";
+      desc.textContent = `All ${decodedCount}/${activeCount} online validators decoded the exact block via R10 Gaussian elimination well inside Monad's 400 ms slot budget (${state.stats.drops} drops absorbed).`;
+    }
+  }
+
+  function updateHUD() {
+    const followers = state.nodes.filter(n => !n.isLeader);
+    const decoded = followers.filter(n => n.decodedAtMs !== null).length;
+    document.getElementById("kpiClock").textContent = `${Math.round(state.simTimeMs)} ms`;
+    document.getElementById("kpiDecoded").textContent = `${decoded} / ${followers.length}`;
+    document.getElementById("kpiUpload").textContent = `${state.redundancy.toFixed(1)}×`;
+    document.getElementById("kpiDrops").textContent = `${state.stats.drops}`;
+
+    const secBox = document.getElementById("kpiSecBox");
+    secBox.style.display = state.secondaryEnabled ? "block" : "none";
+    if (state.secondaryEnabled) {
+      const sDec = state.fullNodes.filter(fn => fn.decodedAtMs !== null).length;
+      document.getElementById("kpiSecDecoded").textContent = `${sDec} / ${state.fullNodes.length}`;
+    }
+    updatePhaseBanner();
+  }
+
+  function buildSymbolMatrixDOM() {
+    const grid = document.getElementById("symbolMatrix");
+    grid.innerHTML = "";
+    document.getElementById("matN").textContent = state.nSymbols;
+    document.getElementById("matK").textContent = state.kSymbols;
+    const threshPct = Math.min(100, (state.kSymbols / state.nSymbols) * 100);
+    document.getElementById("selThreshMark").style.left = `${threshPct}%`;
+
+    for (let esi = 0; esi < state.nSymbols; esi++) {
+      const cell = document.createElement("div");
+      cell.className = "sym-cell";
+      cell.title = `ESI #${esi} · L1 Owner: V${state.chunkOwner[esi]}`;
+      cell.dataset.esi = esi;
+      grid.appendChild(cell);
+    }
+  }
+
+  function updateInspector() {
+    const node = findNodeById(state.selectedId) || state.nodes[1];
+    if (!node) return;
+
+    const title = node.isLeader
+      ? `${node.name} · Block Proposer (${node.stake}% stake)`
+      : node.isFullNode
+      ? `${node.name} · ${node.label} (Full Node)`
+      : `${node.name} · Validator (${node.stake}% stake · ${node.assignedCount} L1 chunks)`;
+    document.getElementById("selNodeName").textContent = title;
+
+    const pill = document.getElementById("selNodeStatus");
+    if (node.isLeader) {
+      pill.textContent = "PROPOSER";
+      pill.className = "status-pill leader";
+    } else if (node.offline) {
+      pill.textContent = "OFFLINE";
+      pill.className = "status-pill offline";
+    } else if (node.tamper) {
+      pill.textContent = "BYZANTINE";
+      pill.className = "status-pill tamper";
+    } else if (node.decodedAtMs !== null) {
+      pill.textContent = "DECODED ✓";
+      pill.className = "status-pill decoded";
+    } else {
+      pill.textContent = "RECEIVING";
+      pill.className = "status-pill receiving";
+    }
+
+    const sub = node.isLeader
+      ? `Encodes K=${state.kSymbols} source symbols → N=${state.nSymbols} R10 chunks and streams disjoint slices.`
+      : node.isFullNode
+      ? `Receives Secondary V1 chunks from Publisher V1 and peers; needs any K=${state.kSymbols} unique symbols.`
+      : `Assigned L1 slice: ESI #${node.assignedStart}..#${node.assignedStart + node.assignedCount - 1}. Click buttons below to simulate faults.`;
+    document.getElementById("selNodeSub").textContent = sub;
+
+    const rxCount = node.isLeader ? state.nSymbols : node.received.size;
+    const pct = Math.min(100, (rxCount / state.nSymbols) * 100);
+    const fill = document.getElementById("selProgFill");
+    fill.style.width = `${pct}%`;
+    fill.classList.toggle("done", node.decodedAtMs !== null);
+
+    document.getElementById("selSymCount").textContent = `${rxCount} / ${state.kSymbols} needed (N=${state.nSymbols})`;
+    document.getElementById("selDecodeTime").textContent = node.decodedAtMs !== null
+      ? `decoded @ ${node.decodedAtMs} ms`
+      : node.offline ? "offline" : "waiting for K symbols";
+
+    const faultRow = document.getElementById("faultBtnRow");
+    faultRow.style.display = (!node.isLeader && !node.isFullNode) ? "flex" : "none";
+    const offBtn = document.getElementById("toggleOfflineBtn");
+    const tamBtn = document.getElementById("toggleTamperBtn");
+    offBtn.classList.toggle("active", !!node.offline);
+    offBtn.textContent = node.offline ? "Bring Online" : "Kill / Drop Node";
+    tamBtn.classList.toggle("active", !!node.tamper);
+    tamBtn.textContent = node.tamper ? "Stop Tampering" : "Tamper L2 Chunks";
+
+    // Update symbol matrix cells
+    const cells = document.getElementById("symbolMatrix").children;
+    for (let esi = 0; esi < cells.length; esi++) {
+      const c = cells[esi];
+      const isOwned = !node.isLeader && !node.isFullNode && state.chunkOwner[esi] === node.id;
+      const rxKind = node.isLeader ? "l1" : node.received.get(esi);
+      const isDrop = !rxKind && node.dropped && node.dropped.has(esi);
+      c.className = "sym-cell"
+        + (isOwned ? " owned" : "")
+        + (rxKind === "l1" ? " rx-l1" : rxKind === "l2" ? " rx-l2" : rxKind === "sec" ? " rx-sec" : "")
+        + (isDrop ? " dropped" : "");
+    }
+
+    // Update event log
+    const feed = document.getElementById("logFeed");
+    document.getElementById("logCount").textContent = `${state.logs.length} events`;
+    feed.innerHTML = state.logs.slice(0, 28).map(l =>
+      `<div class="log-line"><span class="log-t">${String(l.t).padStart(3, " ")}ms</span><span class="log-tag ${l.tag}">${l.tag}</span><span>${l.msg}</span></div>`
+    ).join("");
+  }
+
+  // ── Stake & Bandwidth Panel ─────────────────────────────────────────
+  function renderStakePanel() {
+    const followers = state.nodes.filter(n => !n.isLeader);
+    const totalStake = followers.reduce((s, n) => s + n.stake, 0);
+    const stack = document.getElementById("stakeStack");
+    const table = document.getElementById("stakeTable");
+    stack.innerHTML = "";
+
+    let rows = `<div class="th">Node</div><div class="th">Stake</div><div class="th">L1 Slice</div><div class="th">Chunks</div>`;
+    for (const f of followers) {
+      const seg = document.createElement("div");
+      seg.className = "stake-seg";
+      seg.style.width = `${(f.stake / totalStake) * 100}%`;
+      seg.style.background = f.offline ? "#f43f5e" : f.color;
+      seg.title = `${f.name}: ${f.stake}% stake → ${f.assignedCount} chunks`;
+      seg.onclick = () => { state.selectedId = f.id; updateInspector(); };
+      stack.appendChild(seg);
+
+      rows += `<div style="color:${f.color};font-weight:700">${f.name}</div>`
+        + `<div>${f.stake}%</div>`
+        + `<div style="color:var(--text-dim)">#${f.assignedStart}..${f.assignedStart + f.assignedCount - 1}</div>`
+        + `<div>${f.assignedCount}</div>`;
+    }
+    table.innerHTML = rows;
+
+    const leaderKB = Math.round(200 * state.redundancy);
+    const naive11KB = 200 * followers.length;
+    const leaderMs = Math.round((leaderKB * 8) / 300);
+    document.getElementById("bwRaptorVal").textContent = `${leaderKB} KB (${leaderMs} ms @ 300 Mbps)`;
+    document.getElementById("bwNaiveVal").textContent = `${(naive11KB / 1000).toFixed(1)} MB (11) / 39.8 MB (200)`;
+    document.getElementById("bwRaptorBar").style.width = `${Math.min(100, (leaderKB / naive11KB) * 100)}%`;
+    document.getElementById("bwSavingsTag").textContent = `${(naive11KB / leaderKB).toFixed(1)}× (11v) · ${(39800 / leaderKB).toFixed(0)}× (200v)`;
+  }
+
+  // ── Interactive Merkle Tree SVG ─────────────────────────────────────
+  function renderMerkleTree(leafIdx) {
+    state.selectedLeaf = leafIdx;
+    document.getElementById("merkleLeafLabel").textContent = `Leaf #${leafIdx} (Depth 4 demo)`;
+    const svg = document.getElementById("merkleSvg");
+
+    // 4-level binary tree: 1 root (0), 2 (1..2), 4 (3..6), 8 leaves (7..14)
+    const leafNode = 7 + leafIdx;
+    const pathNodes = new Set();
+    const siblingNodes = new Set();
+    let cur = leafNode;
+    while (cur > 0) {
+      pathNodes.add(cur);
+      const sib = cur % 2 === 1 ? cur + 1 : cur - 1;
+      siblingNodes.add(sib);
+      cur = Math.floor((cur - 1) / 2);
+    }
+    pathNodes.add(0);
+
+    const coords = [];
+    const levels = [1, 2, 4, 8];
+    const ys = [20, 62, 106, 150];
+    let idx = 0;
+    levels.forEach((cnt, lvl) => {
+      for (let i = 0; i < cnt; i++) {
+        coords[idx++] = { x: ((i + 0.5) / cnt) * 344 + 8, y: ys[lvl], lvl, i };
+      }
+    });
+
+    let html = "";
+    // Edges
+    for (let i = 1; i < 15; i++) {
+      const p = Math.floor((i - 1) / 2);
+      const hi = pathNodes.has(i) || siblingNodes.has(i);
+      const stroke = pathNodes.has(i) ? "#22d3ee" : siblingNodes.has(i) ? "#f59e0b" : "rgba(148,163,184,0.2)";
+      html += `<line x1="${coords[p].x}" y1="${coords[p].y}" x2="${coords[i].x}" y2="${coords[i].y}" stroke="${stroke}" stroke-width="${hi ? 2 : 1}" />`;
+    }
+
+    // Nodes
+    for (let i = 0; i < 15; i++) {
+      const c = coords[i];
+      const isRoot = i === 0;
+      const isLeaf = i >= 7;
+      const isSel = i === leafNode;
+      const isSib = siblingNodes.has(i);
+      const isPath = pathNodes.has(i);
+
+      const fill = isRoot ? "#836ef9"
+        : isSel ? "#22d3ee"
+        : isSib ? "#f59e0b"
+        : isPath ? "#1e3a5f"
+        : "#121726";
+      const stroke = isRoot ? "#c4b5fd"
+        : isSel ? "#fff"
+        : isSib ? "#fde68a"
+        : isPath ? "#22d3ee"
+        : "rgba(148,163,184,0.35)";
+
+      const label = isRoot ? "ROOT" : isLeaf ? `L${i - 7}` : isSib ? "SIB" : `H${i}`;
+      const r = isRoot ? 15 : isLeaf ? 13 : 11;
+      const clickAttr = isLeaf ? `style="cursor:pointer" data-leaf="${i - 7}"` : "";
+      html += `<g ${clickAttr}>
+        <circle cx="${c.x}" cy="${c.y}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="1.6" />
+        <text x="${c.x}" y="${c.y + 3}" text-anchor="middle" fill="${isSib || isSel ? '#070910' : '#f8fafc'}" font-size="8.5" font-weight="700" font-family="ui-monospace, monospace">${label}</text>
+      </g>`;
+    }
+    svg.innerHTML = html;
+
+    svg.querySelectorAll("g[data-leaf]").forEach(g => {
+      g.addEventListener("click", () => renderMerkleTree(Number(g.dataset.leaf)));
+    });
+  }
+
+  // ── Wire Field Descriptions ─────────────────────────────────────────
+  const WIRE_DOCS = {
+    sig: "<b>65B secp256k1 signature:</b> Signs the 117-byte V1 header (including the 20B global BLAKE3 Merkle root). After the first chunk verifies, subsequent chunks hit <code>signature_cache</code> in O(1) — zero repeated ECDSA recovery.",
+    ver: "<b>4B Version + Mode + Scheme:</b> <code>version=1</code> (2B LE), <code>mode_depth</code> (2b broadcast mode Primary/Secondary + 4b Merkle depth 3..15), and <code>encoding_scheme=1</code> (Deterministic25 = 2.5× R10).",
+    meta: "<b>24B Epoch · Round · Timestamp:</b> 8B epoch, 8B consensus round, 8B Unix ms timestamp (bounded by <code>max_age_ms = 10,000</code> to reject stale replays).",
+    root: "<b>20B global_merkle_root:</b> Truncated BLAKE3 Merkle root committing to every encoded chunk in this block. Binds every repair symbol to the proposer's single signature.",
+    len: "<b>4B app_message_len:</b> Exact byte length of the serialized block proposal (up to 3 MiB), used to truncate padded R10 output on reconstruction.",
+    proof: "<b>20B × (depth − 1) Merkle siblings:</b> Top-to-bottom 20-byte BLAKE3 sibling hashes proving this chunk's leaf hash reaches <code>global_merkle_root</code>. Verified before the chunk enters R10 decoding.",
+    chdr: "<b>4B Chunk Header:</b> 2B reserved (must be 0) + 2B <code>chunk_id</code> (ESI). In V1, the deterministic seed derives recipient routing without needing a 20B recipient hash per chunk.",
+    payload: "<b>1,039–1,279B R10 Encoded Symbol:</b> One RFC 5053 Raptor10 linear combination of source symbols over GF(2), sized to fit cleanly inside a 1,440-byte UDP segment (zero IP fragmentation).",
+  };
+
+  // ── Live Zig Backend Integration (/api/trace) ───────────────────────
+  async function runZigTrace() {
+    const out = document.getElementById("zigOutput");
+    out.innerHTML = `<span class="k">running:</span> executing Zig R10 encoder + BLAKE3 Merkle + decoder...`;
+    try {
+      const url = `/api/trace?k=${state.kSymbols}&drop=${state.lossPct}&seed=${state.seed}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      state.zigConnected = true;
+      state.zigTrace = data;
+      document.getElementById("engineBadge").classList.add("zig");
+      document.getElementById("engineBadgeText").textContent = "Zig 0.16 Engine Live";
+
+      out.innerHTML =
+        `<div><span class="k">engine:</span> <span class="v">zinx-raptorcast (Zig 0.16.0, 0 heap allocs)</span></div>` +
+        `<div><span class="k">payload:</span> ${data.payload_bytes} B (K=${data.source_symbols} × ${data.symbol_bytes} B → N=${data.encoded_symbols} chunks)</div>` +
+        `<div><span class="k">merkle_root (BLAKE3-20):</span> <span class="h">0x${data.merkle_root}</span> (depth=${data.merkle_depth})</div>` +
+        `<div><span class="k">leaf[0] proof verified:</span> <span class="v">${data.merkle_proof_ok}</span> (${data.proof_siblings} siblings)</div>` +
+        `<div><span class="k">packet drop injected:</span> ${data.dropped_chunks}/${data.encoded_symbols} (${data.drop_pct}%) → rx=${data.received_chunks}</div>` +
+        `<div><span class="k">R10 decode &amp; byte-match:</span> <span class="v">${data.decoded_ok ? "EXACT MATCH ✓" : "NEEDS MORE SYMBOLS"}</span></div>` +
+        `<div><span class="k">timings:</span> encode=<span class="h">${data.encode_us} µs</span> · merkle=<span class="h">${data.merkle_us} µs</span> · decode=<span class="h">${data.decode_us} µs</span></div>`;
+      addLog(state.simTimeMs, "ZIG", `Real Zig R10 roundtrip: K=${data.source_symbols}, drop=${data.drop_pct}%, root=0x${data.merkle_root.slice(0, 12)}…, decode=${data.decode_us}µs`);
+    } catch (_) {
+      state.zigConnected = false;
+      document.getElementById("engineBadge").classList.remove("zig");
+      document.getElementById("engineBadgeText").textContent = "Standalone Sim";
+      out.innerHTML =
+        `<div><span class="k">status:</span> Standalone browser mode (no local Zig server detected).</div>` +
+        `<div style="margin-top:6px;"><span class="k">to enable live Zig R10 + BLAKE3 engine:</span></div>` +
+        `<div style="color:var(--l1);margin-top:3px;">./zig/zig build viz</div>` +
+        `<div style="margin-top:3px;color:var(--text-dim);">Then open <span style="color:#fff">http://127.0.0.1:8787</span> and click <b>Run Real R10</b>.</div>`;
+    }
+  }
+
+  // ── Scenarios & Event Wiring ────────────────────────────────────────
+  function applyScenario(name) {
+    state.scenario = name;
+    document.querySelectorAll("#scenarioBar .pill-btn").forEach(b => {
+      b.classList.toggle("active", b.dataset.scenario === name);
+    });
+
+    if (name === "happy") {
+      state.lossPct = 0;
+      state.redundancy = 2.5;
+      state.secondaryEnabled = false;
+      state.selectedId = 1;
+    } else if (name === "loss30") {
+      state.lossPct = 30;
+      state.redundancy = 2.5;
+      state.secondaryEnabled = false;
+      state.selectedId = 1;
+    } else if (name === "byzantine") {
+      state.lossPct = 5;
+      state.redundancy = 2.5;
+      state.secondaryEnabled = false;
+      state.selectedId = 3;
+    } else if (name === "secondary") {
+      state.lossPct = 10;
+      state.redundancy = 2.5;
+      state.secondaryEnabled = true;
+      state.selectedId = 101;
+    } else if (name === "extreme") {
+      state.lossPct = 48;
+      state.redundancy = 2.8;
+      state.secondaryEnabled = false;
+      state.selectedId = 1;
+    }
+
+    document.getElementById("lossSlider").value = state.lossPct;
+    document.getElementById("lossVal").textContent = `${state.lossPct}%`;
+    document.getElementById("redSlider").value = state.redundancy;
+    document.getElementById("redVal").textContent = `${state.redundancy.toFixed(1)}×`;
+    resetSimulation(false);
+    if (state.zigConnected) runZigTrace();
+  }
+
+  document.getElementById("scenarioBar").addEventListener("click", e => {
+    const btn = e.target.closest("[data-scenario]");
+    if (btn) applyScenario(btn.dataset.scenario);
+  });
+
+  document.getElementById("tabBar").addEventListener("click", e => {
+    const tab = e.target.closest("[data-tab]");
+    if (!tab) return;
+    const id = tab.dataset.tab;
+    document.querySelectorAll("#tabBar .tab").forEach(t => t.classList.toggle("active", t === tab));
+    document.querySelectorAll(".tab-body").forEach(b => b.classList.toggle("active", b.id === `tab-${id}`));
+  });
+
+  document.getElementById("wireStrip").addEventListener("click", e => {
+    const f = e.target.closest("[data-field]");
+    if (!f) return;
+    document.querySelectorAll(".wire-field").forEach(x => x.classList.toggle("selected", x === f));
+    document.getElementById("wireFieldDesc").innerHTML = WIRE_DOCS[f.dataset.field] || "";
+  });
+
+  document.getElementById("playPauseBtn").addEventListener("click", () => {
+    state.running = !state.running;
+    document.getElementById("playPauseBtn").textContent = state.running ? "Pause" : "Play";
+  });
+
+  document.getElementById("replayBtn").addEventListener("click", () => {
+    state.seed += 1;
+    resetSimulation(true);
+  });
+
+  document.getElementById("stepBtn").addEventListener("click", () => {
+    state.running = false;
+    document.getElementById("playPauseBtn").textContent = "Play";
+    stepSim(15);
+    updateHUD();
+    updateInspector();
+  });
+
+  document.getElementById("speedSlider").addEventListener("input", e => {
+    state.speed = Number(e.target.value);
+    document.getElementById("speedVal").textContent = `${state.speed.toFixed(1)}×`;
+  });
+
+  document.getElementById("lossSlider").addEventListener("input", e => {
+    state.lossPct = Number(e.target.value);
+    document.getElementById("lossVal").textContent = `${state.lossPct}%`;
+    resetSimulation(true);
+  });
+
+  document.getElementById("redSlider").addEventListener("input", e => {
+    state.redundancy = Number(e.target.value);
+    document.getElementById("redVal").textContent = `${state.redundancy.toFixed(1)}×`;
+    resetSimulation(true);
+  });
+
+  document.getElementById("layoutToggleBtn").addEventListener("click", () => {
+    state.layout = state.layout === "ring" ? "tree" : "ring";
+    document.getElementById("layoutToggleBtn").textContent =
+      state.layout === "ring" ? "Layout: Global Ring" : "Layout: 2-Level Tree";
+    const rect = canvas.getBoundingClientRect();
+    computeTargetPositions(rect.width, rect.height);
+  });
+
+  document.getElementById("toggleOfflineBtn").addEventListener("click", () => {
+    const n = findNodeById(state.selectedId);
+    if (!n || n.isLeader || n.isFullNode) return;
+    n.offline = !n.offline;
+    if (n.offline) n.tamper = false;
+    resetSimulation(true);
+  });
+
+  document.getElementById("toggleTamperBtn").addEventListener("click", () => {
+    const n = findNodeById(state.selectedId);
+    if (!n || n.isLeader || n.isFullNode) return;
+    n.tamper = !n.tamper;
+    if (n.tamper) n.offline = false;
+    resetSimulation(true);
+  });
+
+  document.getElementById("runZigBtn").addEventListener("click", runZigTrace);
+
+  // Canvas hit-testing (click any node to inspect)
+  canvas.addEventListener("click", e => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const list = state.secondaryEnabled ? [...state.nodes, ...state.fullNodes] : state.nodes;
+    for (const n of list) {
+      const dx = mx - n.x;
+      const dy = my - n.y;
+      if (dx * dx + dy * dy <= (n.radius + 10) * (n.radius + 10)) {
+        state.selectedId = n.id;
+        updateInspector();
+        return;
+      }
+    }
+  });
+
+  // ── Main Animation Loop ─────────────────────────────────────────────
+  let lastTs = performance.now();
+  let uiTick = 0;
+
+  function frame(ts) {
+    const dt = Math.min(40, ts - lastTs);
+    lastTs = ts;
+
+    if (state.running) {
+      stepSim((dt / 1000) * 65 * state.speed);
+    } else {
+      // Keep layout spring interpolation smooth even while paused
+      for (const n of [...state.nodes, ...state.fullNodes]) {
+        n.x += (n.tx - n.x) * 0.14;
+        n.y += (n.ty - n.y) * 0.14;
+      }
+    }
+
+    drawCanvas();
+
+    uiTick++;
+    if (uiTick % 4 === 0) {
+      updateHUD();
+      updateInspector();
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener("resize", resizeCanvas);
+  resetSimulation(false);
+  resizeCanvas();
+  renderMerkleTree(2);
+  runZigTrace();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
