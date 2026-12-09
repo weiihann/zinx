@@ -392,9 +392,18 @@ pub fn validate_packet_meta(
     now_unix_ts_ms: u64,
     max_age_ms: u64,
 ) ValidateError!ValidatedMeta {
+    return validate_packet_meta_cached(parsed, now_unix_ts_ms, max_age_ms, null);
+}
+
+pub fn validate_packet_meta_cached(
+    parsed: *const ParsedPacket,
+    now_unix_ts_ms: u64,
+    max_age_ms: u64,
+    merkle_cache: ?*merkle.VerifiedMerkleCache,
+) ValidateError!ValidatedMeta {
     const meta = switch (parsed.*) {
         .v0 => |*v0| try validate_meta_v0(v0, now_unix_ts_ms, max_age_ms),
-        .v1 => |*v1| try validate_meta_v1(v1, now_unix_ts_ms, max_age_ms),
+        .v1 => |*v1| try validate_meta_v1(v1, now_unix_ts_ms, max_age_ms, merkle_cache),
     };
     assert(meta.app_message_len > 0);
     assert(meta.app_message_len <= max_message_bytes);
@@ -476,6 +485,7 @@ fn validate_meta_v1(
     v1: *const ParsedPacketV1,
     now_unix_ts_ms: u64,
     max_age_ms: u64,
+    merkle_cache: ?*merkle.VerifiedMerkleCache,
 ) ValidateError!ValidatedMeta {
     if (v1.app_message_len == 0 or v1.app_message_len > max_message_bytes) {
         return error.InvalidAppMessageLen;
@@ -505,14 +515,14 @@ fn validate_meta_v1(
     const chunk_id_cap = @min(raw_cap, raptor.max_triples);
     if (v1.chunk_id >= chunk_id_cap) return error.InvalidChunkId;
 
-    const computed_root = try compute_merkle_root_from_raw(
+    try verify_merkle_root_from_raw(
         v1.chunk_header_and_payload,
         v1.chunk_id,
         v1.merkle_proof_raw,
+        &v1.global_merkle_root,
+        merkle_cache,
     );
-    if (!std.mem.eql(u8, &computed_root, &v1.global_merkle_root)) {
-        return error.InvalidMerkleProof;
-    }
+    const computed_root = v1.global_merkle_root;
 
     const group_id: GroupId = switch (v1.broadcast_mode) {
         .primary => .{ .primary = v1.epoch },
@@ -553,6 +563,38 @@ fn check_timestamp_skew(
     assert(delta <= @max(now_unix_ts_ms, packet_ts_ms));
     if (delta > max_age_ms) return error.InvalidTimestamp;
     assert(delta <= max_age_ms);
+}
+
+fn verify_merkle_root_from_raw(
+    chunk_header_and_payload: []const u8,
+    leaf_idx: u16,
+    proof_raw: []const u8,
+    expected_root: *const merkle.Hash20,
+    merkle_cache: ?*merkle.VerifiedMerkleCache,
+) ValidateError!void {
+    assert(proof_raw.len % merkle_hash_bytes == 0);
+    const sibling_count: u8 = @intCast(proof_raw.len / merkle_hash_bytes);
+    if (sibling_count > merkle.siblings_max) return error.InvalidMerkleProof;
+
+    var siblings: [merkle.siblings_max]merkle.Hash20 = undefined;
+    var i: u8 = 0;
+    while (i < sibling_count) : (i += 1) {
+        const off: usize = @as(usize, i) * merkle_hash_bytes;
+        siblings[i] = proof_raw[off..][0..merkle_hash_bytes].*;
+    }
+    const leaf_hash = merkle.hash_leaf(chunk_header_and_payload);
+    if (merkle_cache) |cache| {
+        if (!cache.verify_proof(&leaf_hash, leaf_idx, siblings[0..sibling_count], expected_root)) {
+            return error.InvalidMerkleProof;
+        }
+        assert(expected_root.len == merkle_hash_bytes);
+        return;
+    }
+    const root = merkle.compute_root(&leaf_hash, leaf_idx, siblings[0..sibling_count]) orelse {
+        return error.InvalidMerkleProof;
+    };
+    if (!std.mem.eql(u8, &root, expected_root)) return error.InvalidMerkleProof;
+    assert(root.len == merkle_hash_bytes);
 }
 
 fn compute_merkle_root_from_raw(
@@ -1023,8 +1065,14 @@ pub const MessageBuilder = struct {
             std.mem.writeInt(u16, pkt[chunk_hdr_start..][0..2], 0, .little);
             std.mem.writeInt(u16, pkt[chunk_hdr_start + 2 ..][0..2], @intCast(cid), .little);
             enc.encode_symbol(pkt[sym_start..seg_len], cid) catch unreachable;
-            scratch.leaf_hashes[cid] = merkle.hash_leaf(pkt[chunk_hdr_start..seg_len]);
         }
+        merkle.hash_leaves_strided(
+            scratch.packet_bytes.ptr + chunk_hdr_start,
+            seg_len,
+            seg_len - chunk_hdr_start,
+            total_chunks,
+            scratch.leaf_hashes[0..total_chunks],
+        );
 
         scratch.merkle_tree.build(scratch.leaf_hashes[0..total_chunks], depth);
         const root = scratch.merkle_tree.root();
@@ -1156,15 +1204,28 @@ fn compute_v1_root_for_chunks(
         .symbol_len = sym_len,
     }) catch return error.EncoderCreationFailed;
 
-    var chunk_buf: [v1_chunk_header_bytes + v1_max_symbol_len]u8 = undefined;
+    const batch_stride: usize = v1_chunk_header_bytes + v1_max_symbol_len;
+    var chunk_batch: [merkle.blake3.simd_lanes][batch_stride]u8 = undefined;
     const chunk_len: usize = @as(usize, v1_chunk_header_bytes) + @as(usize, sym_len);
-    std.mem.writeInt(u16, chunk_buf[0..2], 0, .little);
 
     var cid: u32 = 0;
-    while (cid < total_chunks) : (cid += 1) {
-        std.mem.writeInt(u16, chunk_buf[2..4], @intCast(cid), .little);
-        enc.encode_symbol(chunk_buf[4..chunk_len], cid) catch unreachable;
-        scratch.leaf_hashes[cid] = merkle.hash_leaf(chunk_buf[0..chunk_len]);
+    while (cid < total_chunks) {
+        const batch_count: u32 = @min(merkle.blake3.simd_lanes, total_chunks - cid);
+        var lane: u32 = 0;
+        while (lane < batch_count) : (lane += 1) {
+            const buf = &chunk_batch[lane];
+            std.mem.writeInt(u16, buf[0..2], 0, .little);
+            std.mem.writeInt(u16, buf[2..4], @intCast(cid + lane), .little);
+            enc.encode_symbol(buf[4..chunk_len], cid + lane) catch unreachable;
+        }
+        merkle.hash_leaves_strided(
+            @ptrCast(&chunk_batch[0][0]),
+            batch_stride,
+            chunk_len,
+            batch_count,
+            scratch.leaf_hashes[cid .. cid + batch_count],
+        );
+        cid += batch_count;
     }
     scratch.merkle_tree.build(scratch.leaf_hashes[0..total_chunks], depth);
     assert(cid == total_chunks);

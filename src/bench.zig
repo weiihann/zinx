@@ -1199,22 +1199,24 @@ fn time_stage_merkle(
     var siblings: [merkle.siblings_max]merkle.Hash20 = undefined;
 
     const t0 = now_monotonic_ns(io);
-    var cid: u32 = 0;
-    while (cid < pkt_count) : (cid += 1) {
-        const leaf = state.r10_encoded_syms[@as(usize, cid) * sym_usize ..][0..sym_usize];
-        state.e2e_leaf_hashes[cid] = merkle.hash_leaf(leaf);
-    }
+    merkle.hash_leaves_strided(
+        state.r10_encoded_syms.ptr,
+        sym_usize,
+        sym_usize,
+        pkt_count,
+        state.e2e_leaf_hashes[0..pkt_count],
+    );
     state.e2e_merkle_tree.build(state.e2e_leaf_hashes[0..pkt_count], depth);
     const root = state.e2e_merkle_tree.root();
     const t1 = now_monotonic_ns(io);
 
-    cid = 0;
+    var cache: merkle.VerifiedMerkleCache = .{};
+    var cid: u32 = 0;
     while (cid < pkt_count) : (cid += 1) {
         const sib_count = state.e2e_merkle_tree.proof(@intCast(cid), &siblings);
         const leaf = state.r10_encoded_syms[@as(usize, cid) * sym_usize ..][0..sym_usize];
         const leaf_hash = merkle.hash_leaf(leaf);
-        const computed = merkle.compute_root(&leaf_hash, @intCast(cid), siblings[0..sib_count]);
-        if (computed == null or !std.mem.eql(u8, &computed.?, &root)) {
+        if (!cache.verify_proof(&leaf_hash, @intCast(cid), siblings[0..sib_count], &root)) {
             errors.* += 1;
         }
     }

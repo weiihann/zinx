@@ -96,7 +96,7 @@ pub const Encoder = struct {
     }
 
     /// Encode symbol for `encoding_symbol_id` into `dst`.
-    /// Always zeroes `dst` first to prevent buffer bleed, and rejects `esi >= 65521` (`DIV-012`).
+    /// Overwrites all bytes of `dst` via fused multi-source SIMD XOR and rejects `esi >= 65521`.
     pub fn encode_symbol(
         self: *const Encoder,
         dst: []u8,
@@ -109,11 +109,13 @@ pub const Encoder = struct {
         assert(seq.len >= 1);
         assert(seq.len <= parameters.max_degree);
 
-        @memset(dst, 0);
-
-        for (seq.slice()) |intermediate_id| {
-            xor_slice(dst, self.intermediate_symbol(intermediate_id));
+        var srcs: [parameters.max_degree][*]const u8 = undefined;
+        const ids = seq.slice();
+        var i: usize = 0;
+        while (i < ids.len) : (i += 1) {
+            srcs[i] = self.intermediate_symbol(ids[i]).ptr;
         }
+        xor_many_into(dst, srcs[0..ids.len]);
     }
 
     pub fn intermediate_symbol(self: *const Encoder, index: u16) []const u8 {
@@ -181,6 +183,51 @@ pub fn xor_slice_scalar(dst: []u8, src: []const u8) void {
     assert(offset == len);
 }
 
+/// Fused multi-source SIMD XOR: writes `srcs[0] ^ srcs[1] ^ ...` into `dst` in one pass.
+fn xor_many_into(dst: []u8, srcs: []const [*]const u8) void {
+    assert(srcs.len >= 1);
+    assert(srcs.len <= parameters.max_degree);
+    const Vec64 = @Vector(64, u8);
+    const Vec32 = @Vector(32, u8);
+    const len: usize = dst.len;
+    var offset: usize = 0;
+
+    while (len - offset >= 64) : (offset += 64) {
+        var acc: Vec64 = @as(*align(1) const Vec64, @ptrCast(srcs[0] + offset)).*;
+        var s: usize = 1;
+        while (s < srcs.len) : (s += 1) {
+            acc ^= @as(*align(1) const Vec64, @ptrCast(srcs[s] + offset)).*;
+        }
+        @as(*align(1) Vec64, @ptrCast(dst.ptr + offset)).* = acc;
+    }
+    if (len - offset >= 32) {
+        var acc: Vec32 = @as(*align(1) const Vec32, @ptrCast(srcs[0] + offset)).*;
+        var s: usize = 1;
+        while (s < srcs.len) : (s += 1) {
+            acc ^= @as(*align(1) const Vec32, @ptrCast(srcs[s] + offset)).*;
+        }
+        @as(*align(1) Vec32, @ptrCast(dst.ptr + offset)).* = acc;
+        offset += 32;
+    }
+    while (len - offset >= 8) : (offset += 8) {
+        var acc: u64 = @as(*align(1) const u64, @ptrCast(srcs[0] + offset)).*;
+        var s: usize = 1;
+        while (s < srcs.len) : (s += 1) {
+            acc ^= @as(*align(1) const u64, @ptrCast(srcs[s] + offset)).*;
+        }
+        @as(*align(1) u64, @ptrCast(dst.ptr + offset)).* = acc;
+    }
+    while (offset < len) : (offset += 1) {
+        var acc: u8 = srcs[0][offset];
+        var s: usize = 1;
+        while (s < srcs.len) : (s += 1) {
+            acc ^= srcs[s][offset];
+        }
+        dst[offset] = acc;
+    }
+    assert(offset == len);
+}
+
 /// XOR `src` into `dst` in place using explicit `@Vector` SIMD lanes with scalar tail handling.
 pub fn xor_slice(dst: []u8, src: []const u8) void {
     assert(dst.len == src.len);
@@ -188,15 +235,31 @@ pub fn xor_slice(dst: []u8, src: []const u8) void {
         (@intFromPtr(dst.ptr) + dst.len <= @intFromPtr(src.ptr)) or
         (@intFromPtr(src.ptr) + src.len <= @intFromPtr(dst.ptr)));
 
+    const Vec64 = @Vector(64, u8);
     const Vec32 = @Vector(32, u8);
     const Vec16 = @Vector(16, u8);
 
     const len: usize = dst.len;
     var offset: usize = 0;
-    while (len - offset >= 32) : (offset += 32) {
+    while (len - offset >= 128) : (offset += 128) {
+        const d0: *align(1) Vec64 = @ptrCast(dst.ptr + offset);
+        const s0: *align(1) const Vec64 = @ptrCast(src.ptr + offset);
+        const d1: *align(1) Vec64 = @ptrCast(dst.ptr + offset + 64);
+        const s1: *align(1) const Vec64 = @ptrCast(src.ptr + offset + 64);
+        d0.* ^= s0.*;
+        d1.* ^= s1.*;
+    }
+    if (len - offset >= 64) {
+        const dst_vec: *align(1) Vec64 = @ptrCast(dst.ptr + offset);
+        const src_vec: *align(1) const Vec64 = @ptrCast(src.ptr + offset);
+        dst_vec.* ^= src_vec.*;
+        offset += 64;
+    }
+    if (len - offset >= 32) {
         const dst_vec: *align(1) Vec32 = @ptrCast(dst.ptr + offset);
         const src_vec: *align(1) const Vec32 = @ptrCast(src.ptr + offset);
         dst_vec.* ^= src_vec.*;
+        offset += 32;
     }
     if (len - offset >= 16) {
         const dst_vec: *align(1) Vec16 = @ptrCast(dst.ptr + offset);

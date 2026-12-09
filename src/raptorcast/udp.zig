@@ -439,6 +439,7 @@ pub const UdpState = struct {
     round_info_cache: round_info.RoundInfoCache,
     decoder_cache: decoding.DecoderCache,
     verify_scratch: packet.BuildScratch,
+    merkle_cache: *merkle.VerifiedMerkleCache,
     decoded_buf: []u8,
     rebroadcast_buf: [assigner.group_nodes_max]crypto.PublicKey,
     primary_chunks_accepted: u64,
@@ -463,6 +464,8 @@ pub const UdpState = struct {
         try dec_cache.init(gpa, config.decoder_cache);
         var verify_scratch: packet.BuildScratch = undefined;
         try verify_scratch.init(gpa, config.verify_scratch);
+        const merkle_cache = try gpa.create(merkle.VerifiedMerkleCache);
+        merkle_cache.* = .{};
         const decoded_buf = try gpa.alloc(u8, config.decoded_buf_bytes);
 
         target.* = .{
@@ -473,6 +476,7 @@ pub const UdpState = struct {
             .round_info_cache = ri_cache,
             .decoder_cache = dec_cache,
             .verify_scratch = verify_scratch,
+            .merkle_cache = merkle_cache,
             .decoded_buf = decoded_buf,
             .rebroadcast_buf = undefined,
             .primary_chunks_accepted = 0,
@@ -502,10 +506,11 @@ pub const UdpState = struct {
     ) PacketOutcome {
         assert(self.decoded_buf.len > 0);
         const parsed = packet.parse_packet(raw_packet) catch return dropped(.dropped_malformed);
-        const meta = packet.validate_packet_meta(
+        const meta = packet.validate_packet_meta_cached(
             &parsed,
             env.now_unix_ts_ms,
             self.max_age_ms,
+            self.merkle_cache,
         ) catch return dropped(.dropped_invalid);
 
         const bypass = should_bypass_rate_limit(&meta, env);
@@ -721,6 +726,7 @@ pub const UdpState = struct {
                     self.tainted_decodes_count += 1;
                     break :blk dropped(.dropped_tainted);
                 }
+                self.merkle_cache.load_tree(&self.verify_scratch.merkle_tree);
                 assert(std.mem.eql(u8, &recomputed, &chunk.merkle_root));
                 break :blk .{ .status = .decoded, .decoded = dec, .rebroadcast = rb };
             },
@@ -817,6 +823,7 @@ pub const UdpState = struct {
                     self.tainted_decodes_count += 1;
                     break :blk dropped(.dropped_tainted);
                 }
+                self.merkle_cache.load_tree(&self.verify_scratch.merkle_tree);
                 assert(std.mem.eql(u8, &recomputed, &chunk.merkle_root));
                 break :blk .{ .status = .decoded, .decoded = dec, .rebroadcast = rb };
             },

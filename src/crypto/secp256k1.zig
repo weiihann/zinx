@@ -8,6 +8,7 @@ fn comptime_assert(comptime condition: bool) void {
 }
 
 const SigningDomain = @import("signing_domain.zig").SigningDomain;
+const fast = @import("secp256k1_fast.zig");
 
 const Secp256k1 = std.crypto.ecc.Secp256k1;
 const Scalar = Secp256k1.scalar.Scalar;
@@ -150,17 +151,14 @@ pub const PublicKey = struct {
         const scalar_g = z.mul(s_inv);
         const scalar_q = parsed.r.mul(s_inv);
 
-        const point = self.to_point();
-        const result_point = Secp256k1.mulDoubleBasePublic(
-            Secp256k1.basePoint,
+        const point = fast.AffPoint.from_std(self.to_point());
+        const result_aff = fast.mul_double_base_glv(
             scalar_g.toBytes(.little),
             point,
             scalar_q.toBytes(.little),
-            .little,
-        ) catch return error.VerificationFailed;
-        result_point.rejectIdentity() catch return error.VerificationFailed;
+        ) orelse return error.VerificationFailed;
 
-        const rx_bytes = result_point.affineCoordinates().x.toBytes(.big);
+        const rx_bytes = result_aff.x.toBytes(.big);
         const vr = reduce_32_to_scalar(&rx_bytes);
         assert(!vr.isZero() or !parsed.r.isZero());
         if (!parsed.r.equivalent(vr)) {
@@ -211,11 +209,13 @@ pub const KeyPair = struct {
 
     pub fn from_secret_bytes(bytes: *const [secret_key_bytes]u8) Error!KeyPair {
         const secret_key = try SecretKey.from_bytes(bytes);
-        const pub_point = Secp256k1.basePoint.mul(secret_key.bytes, .big) catch {
+        const scalar = Scalar.fromBytes(secret_key.bytes, .big) catch {
             return error.InvalidSecretKey;
         };
-        pub_point.rejectIdentity() catch return error.InvalidSecretKey;
-        const public_key = PublicKey.from_point(pub_point);
+        const pub_aff = fast.mul_g_consttime(scalar.toBytes(.little)) orelse {
+            return error.InvalidSecretKey;
+        };
+        const public_key = PublicKey{ .compressed = pub_aff.to_compressed() };
         assert(public_key.compressed[0] == 0x02 or public_key.compressed[0] == 0x03);
         assert(secret_key.bytes.len == secret_key_bytes);
         return .{
@@ -369,23 +369,20 @@ pub const Signature = struct {
         const y_fe = Secp256k1.recoverY(x_fe, (self.recid & 1) != 0) catch {
             return error.RecoveryFailed;
         };
-        const r_point = Secp256k1{ .x = x_fe, .y = y_fe, .z = Fe.one };
+        const r_aff = fast.AffPoint{ .x = x_fe, .y = y_fe };
 
         const z_scalar = reduce_32_to_scalar(digest_bytes);
         const r_inv = parsed.r.invert();
         const scalar_g = r_inv.mul(z_scalar).neg();
         const scalar_r = r_inv.mul(parsed.s);
 
-        const q_point = Secp256k1.mulDoubleBasePublic(
-            Secp256k1.basePoint,
+        const q_aff = fast.mul_double_base_glv(
             scalar_g.toBytes(.little),
-            r_point,
+            r_aff,
             scalar_r.toBytes(.little),
-            .little,
-        ) catch return error.RecoveryFailed;
-        q_point.rejectIdentity() catch return error.RecoveryFailed;
+        ) orelse return error.RecoveryFailed;
 
-        const pubkey = PublicKey.from_point(q_point);
+        const pubkey = PublicKey{ .compressed = q_aff.to_compressed() };
         assert(pubkey.compressed[0] == 0x02 or pubkey.compressed[0] == 0x03);
         return pubkey;
     }
@@ -413,8 +410,7 @@ fn try_sign_with_nonce(d_scalar: Scalar, z_scalar: Scalar, k_scalar: Scalar) ?Si
     assert(!d_scalar.isZero());
     assert(!k_scalar.isZero());
 
-    const r_point = Secp256k1.basePoint.mul(k_scalar.toBytes(.big), .big) catch return null;
-    const affine = r_point.affineCoordinates();
+    const affine = fast.mul_g_consttime(k_scalar.toBytes(.little)) orelse return null;
     const rx_bytes = affine.x.toBytes(.big);
     const rx_int = std.mem.readInt(u256, &rx_bytes, .big);
     const overflow = rx_int >= curve_order_n;
