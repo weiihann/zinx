@@ -24,7 +24,7 @@ pub fn main(init: std.process.Init) !void {
 
     var child = try std.process.spawn(io, .{
         .argv = &.{
-            "tools/oracle/target/release/zinx-oracle",
+            "raptorcast/tools/oracle/target/release/zinx-oracle",
             "--udp-interop",
             &secret_hex,
             &psk_hex,

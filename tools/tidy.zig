@@ -20,7 +20,9 @@ pub fn main(init: std.process.Init) !void {
     var stats: AuditStats = .{};
 
     try audit_single_file(gpa, io, "build.zig", false, &stats);
-    try audit_directory(gpa, io, "src", true, &stats);
+    try audit_directory(gpa, io, "common/src", true, &stats);
+    try audit_directory(gpa, io, "raptorcast/src", true, &stats);
+    try audit_directory(gpa, io, "monaddb/src", true, &stats);
     try audit_directory(gpa, io, "tools", false, &stats);
 
     check_assertion_density(&stats);

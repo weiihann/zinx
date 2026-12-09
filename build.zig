@@ -79,36 +79,36 @@ fn create_modules(
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
 ) Modules {
-    const stdx_mod = add_mod(b, "src/stdx.zig", target, optimize, &.{});
-    const testing_mod = add_mod(b, "src/testing.zig", target, optimize, &.{
+    const stdx_mod = add_mod(b, "common/src/stdx.zig", target, optimize, &.{});
+    const testing_mod = add_mod(b, "common/src/testing.zig", target, optimize, &.{
         .{ .name = "stdx", .module = stdx_mod },
     });
-    const merkle_mod = add_mod(b, "src/merkle.zig", target, optimize, &.{
+    const rlp_mod = add_mod(b, "common/src/rlp.zig", target, optimize, &.{
         .{ .name = "stdx", .module = stdx_mod },
     });
-    const rlp_mod = add_mod(b, "src/rlp.zig", target, optimize, &.{
+    const merkle_mod = add_mod(b, "raptorcast/src/merkle.zig", target, optimize, &.{
         .{ .name = "stdx", .module = stdx_mod },
     });
-    const leanudp_mod = add_mod(b, "src/leanudp.zig", target, optimize, &.{
+    const leanudp_mod = add_mod(b, "raptorcast/src/leanudp.zig", target, optimize, &.{
         .{ .name = "stdx", .module = stdx_mod },
     });
-    const raptor_mod = add_mod(b, "src/raptor.zig", target, optimize, &.{
+    const raptor_mod = add_mod(b, "raptorcast/src/raptor.zig", target, optimize, &.{
         .{ .name = "stdx", .module = stdx_mod },
     });
-    const crypto_mod = add_mod(b, "src/crypto.zig", target, optimize, &.{});
-    const wireauth_mod = add_mod(b, "src/wireauth.zig", target, optimize, &.{
+    const crypto_mod = add_mod(b, "raptorcast/src/crypto.zig", target, optimize, &.{});
+    const wireauth_mod = add_mod(b, "raptorcast/src/wireauth.zig", target, optimize, &.{
         .{ .name = "stdx", .module = stdx_mod },
         .{ .name = "crypto", .module = crypto_mod },
     });
-    const dataplane_mod = add_mod(b, "src/dataplane.zig", target, optimize, &.{
+    const dataplane_mod = add_mod(b, "raptorcast/src/dataplane.zig", target, optimize, &.{
         .{ .name = "stdx", .module = stdx_mod },
     });
-    const peer_discovery_mod = add_mod(b, "src/peer_discovery.zig", target, optimize, &.{
+    const peer_discovery_mod = add_mod(b, "raptorcast/src/peer_discovery.zig", target, optimize, &.{
         .{ .name = "stdx", .module = stdx_mod },
         .{ .name = "rlp", .module = rlp_mod },
         .{ .name = "crypto", .module = crypto_mod },
     });
-    const raptorcast_mod = add_mod(b, "src/raptorcast.zig", target, optimize, &.{
+    const raptorcast_mod = add_mod(b, "raptorcast/src/raptorcast.zig", target, optimize, &.{
         .{ .name = "stdx", .module = stdx_mod },
         .{ .name = "merkle", .module = merkle_mod },
         .{ .name = "raptor", .module = raptor_mod },
@@ -116,7 +116,7 @@ fn create_modules(
         .{ .name = "rlp", .module = rlp_mod },
         .{ .name = "peer_discovery", .module = peer_discovery_mod },
     });
-    const router_mod = add_mod(b, "src/router.zig", target, optimize, &.{
+    const router_mod = add_mod(b, "raptorcast/src/router.zig", target, optimize, &.{
         .{ .name = "stdx", .module = stdx_mod },
         .{ .name = "crypto", .module = crypto_mod },
         .{ .name = "rlp", .module = rlp_mod },
@@ -126,7 +126,6 @@ fn create_modules(
         .{ .name = "peer_discovery", .module = peer_discovery_mod },
         .{ .name = "raptorcast", .module = raptorcast_mod },
     });
-
     return .{
         .stdx = stdx_mod,
         .testing = testing_mod,
@@ -172,7 +171,7 @@ fn add_test_step(
 
 fn add_check_style_step(b: *std.Build) *std.Build.Step {
     const fmt_check = b.addFmt(.{
-        .paths = &.{ "build.zig", "src", "tools" },
+        .paths = &.{ "build.zig", "common/src", "raptorcast/src", "monaddb/src", "tools" },
         .check = true,
     });
     const tidy_mod = b.createModule(.{
@@ -195,7 +194,7 @@ fn add_fuzz_step(
     mods: *const Modules,
 ) *std.Build.Step {
     const fuzz_mod = b.createModule(.{
-        .root_source_file = b.path("src/fuzz.zig"),
+        .root_source_file = b.path("raptorcast/src/fuzz.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
@@ -227,7 +226,7 @@ fn add_sim_step(
     mods: *const Modules,
 ) *std.Build.Step {
     const sim_mod = b.createModule(.{
-        .root_source_file = b.path("src/sim.zig"),
+        .root_source_file = b.path("raptorcast/src/sim.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
@@ -260,10 +259,10 @@ fn add_oracle_step(
         "build",
         "--release",
         "--manifest-path",
-        "tools/oracle/Cargo.toml",
+        "raptorcast/tools/oracle/Cargo.toml",
     });
     const oracle_test_mod = b.createModule(.{
-        .root_source_file = b.path("src/oracle_self_test.zig"),
+        .root_source_file = b.path("raptorcast/src/oracle_self_test.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
@@ -300,10 +299,10 @@ fn add_interop_step(
         "build",
         "--release",
         "--manifest-path",
-        "tools/oracle/Cargo.toml",
+        "raptorcast/tools/oracle/Cargo.toml",
     });
     const interop_mod = b.createModule(.{
-        .root_source_file = b.path("src/interop_test.zig"),
+        .root_source_file = b.path("raptorcast/src/interop_test.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
@@ -334,7 +333,7 @@ fn add_connect_step(
     mods: *const Modules,
 ) *std.Build.Step {
     const connect_mod = b.createModule(.{
-        .root_source_file = b.path("src/connect_monad.zig"),
+        .root_source_file = b.path("raptorcast/src/connect_monad.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
@@ -365,7 +364,7 @@ fn add_bench_step(
     mods: *const Modules,
 ) *std.Build.Step {
     const bench_mod = b.createModule(.{
-        .root_source_file = b.path("src/bench.zig"),
+        .root_source_file = b.path("raptorcast/src/bench.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
@@ -396,7 +395,7 @@ fn add_node_step(
     mods: *const Modules,
 ) *std.Build.Step {
     const node_mod = b.createModule(.{
-        .root_source_file = b.path("src/node.zig"),
+        .root_source_file = b.path("raptorcast/src/node.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
@@ -433,7 +432,7 @@ fn add_viz_step(
     mods: *const Modules,
 ) *std.Build.Step {
     const viz_mod = b.createModule(.{
-        .root_source_file = b.path("src/viz.zig"),
+        .root_source_file = b.path("raptorcast/src/viz.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
@@ -443,7 +442,7 @@ fn add_viz_step(
         },
     });
     viz_mod.addAnonymousImport("viz_html", .{
-        .root_source_file = b.path("viz/index.html"),
+        .root_source_file = b.path("raptorcast/viz/index.html"),
     });
     const viz_exe = b.addExecutable(.{
         .name = "viz",

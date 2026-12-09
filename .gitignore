@@ -11,7 +11,9 @@
 /.zig-cache-*/
 /zig-out/
 
-# Rust oracle build outputs
+# Reference oracle build outputs
+/raptorcast/tools/oracle/target/
+/monaddb/tools/oracle/target/
 /tools/oracle/target/
 
 # Autonomous run decision trail
@@ -19,3 +21,5 @@
 
 # Private security audit notes (omitted pending responsible disclosure)
 /docs/MONAD_SECURITY_AUDIT.md
+/raptorcast/docs/MONAD_SECURITY_AUDIT.md
+/monaddb/docs/MONAD_SECURITY_AUDIT.md

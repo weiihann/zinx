@@ -11,7 +11,7 @@ const assert = stdx.assert;
 const OracleClient = testing.OracleClient;
 
 pub fn main(init: std.process.Init) !void {
-    const oracle_path = "tools/oracle/target/release/zinx-oracle";
+    const oracle_path = "raptorcast/tools/oracle/target/release/zinx-oracle";
     var client: OracleClient = undefined;
     try client.spawn(init.io, oracle_path);
 
